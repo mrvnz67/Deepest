@@ -1,179 +1,190 @@
 <div align="center">
 
-# 🤖 Deepest
+<img src="data/icon.jpeg" width="160" alt="Deepest app icon">
 
-### **Android Multi-Account Bot Client untuk Growtopia**
+# Deepest
 
-**UI Java murni · Engine C++20 · ENet · Lua 5.4 Executor · JNI Bridge**
+### **Android Multi-Account Bot Client for Growtopia**
+
+**Pure Java UI · C++20 Engine · ENet · Lua 5.4 Executor · JNI Bridge**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![Language](https://img.shields.io/badge/Language-Java%20%2B%20C%2B%2020-007396?logo=openjdk&logoColor=white)](https://isocpp.org/)
 [![Build](https://img.shields.io/badge/Build-Gradle%208.13%20%2B%20NDK%2027-02303A?logo=gradle&logoColor=white)](https://gradle.org/)
 [![Lua](https://img.shields.io/badge/Lua-5.4-2C2D72?logo=lua&logoColor=white)](https://www.lua.org/)
 [![ENet](https://img.shields.io/badge/ENet-northXD-181717?logo=github&logoColor=white)](https://github.com/northXD)
-[![License](https://img.shields.io/badge/License-Educational%20%2F%20Riset-orange)](#-disclaimer)
+[![License](https://img.shields.io/badge/License-MIT-green?logo=opensourceinitiative&logoColor=white)](LICENSE)
 
-> **Deepest** menjalankan banyak akun Growtopia dalam satu perangkat Android dengan engine native C++20 yang cepat, UI Java ringan, automation lengkap, dan Lua executor yang fleksibel.
+> **Deepest** runs multiple Growtopia accounts on a single Android device with a fast native C++20 engine, a lightweight Java UI, full automation, and a flexible Lua executor.
 
 </div>
 
 ---
 
-## 📑 Daftar Isi
+<a id="toc"></a>
+## <img src="https://api.iconify.design/mdi/format-list-bulleted.svg?color=%235b8def" width="22" height="22" alt=""> Table of Contents
 
-- [✨ Tentang Project](#-tentang-project)
-- [🎯 Fitur Utama](#-fitur-utama)
-- [🧠 Arsitektur Singkat](#-arsitektur-singkat)
-- [🗂️ Struktur Project](#️-struktur-project)
-- [🛠️ Persyaratan Build](#️-persyaratan-build)
-- [🚀 Cara Build & Install](#-cara-build--install)
-- [⚙️ Konfigurasi Bot & Automation](#️-konfigurasi-bot--automation)
-- [🧪 Lua Executor](#-lua-executor)
-- [📚 Dokumentasi Lengkap](#-dokumentasi-lengkap)
-- [🙏 Kredit & Library Pihak Ketiga](#-kredit--library-pihak-ketiga)
-- [⚠️ Disclaimer](#️-disclaimer)
-
----
-
-## ✨ Tentang Project
-
-**Deepest** adalah aplikasi Android (`com.deepest.app`) untuk menjalankan banyak akun Growtopia dalam satu perangkat. Seluruh tampilan dibuat dengan **Java murni tanpa AndroidX** (programmatic view), sedangkan seluruh logika bot, jaringan, protokol, automation, dan Lua executor ditulis dalam **C++20** lalu dikompilasi menjadi `libdeepest.so` dan diakses lewat **JNI**.
-
-Project ini menggabungkan:
-
-- 🤖 **Multi-bot manager** — tambah, atur, jalankan, hentikan, warp, dan pantau banyak bot sekaligus.
-- 🔐 **Login fleksibel** — Google Token, GrowID (username/password), atau Custom identity.
-- ⚡ **Automation lengkap** — auto-farm, auto-collect, rotation farming, PNB, pathfinding, fishing, chemystech, wolf, spam, brute-force ID, monitoring world, dan lain-lain.
-- 🧪 **Lua 5.4 executor** — API Lua yang kaya untuk scripting, callback/hook packet, thread, HTTP/webhook, pathfinding, manipulasi world, dan event bot.
-- 🔎 **World inspector & tools** — lihat tile, inventory, object/drop, log bot, debug log, dan database item (`items.dat`).
-
-> 💡 Project ini lahir dari riset protokol dan kompatibilitas API komunitas. Bukan produk resmi Growtopia dan tidak berafiliasi dengan pengembang game.
+- [About the Project](#about)
+- [Key Features](#features)
+- [Architecture Overview](#architecture)
+- [Project Structure](#structure)
+- [Build Requirements](#requirements)
+- [Build & Install](#build)
+- [Bot & Automation Configuration](#configuration)
+- [Lua Executor](#lua)
+- [Full Documentation](#docs)
+- [Credits & Third-Party Libraries](#credits)
+- [License](#license)
+- [Disclaimer](#disclaimer)
 
 ---
 
-## 🎯 Fitur Utama
+<a id="about"></a>
+## <img src="https://api.iconify.design/mdi/information-outline.svg?color=%235b8def" width="24" height="24" alt=""> About the Project
 
-| 🧩 Modul | 📝 Ringkasan |
+**Deepest** is an Android app (`com.deepest.app`) for running multiple Growtopia accounts on one device. The entire UI is built with **pure Java without AndroidX** (programmatic views), while all bot logic, networking, protocol handling, automation, and the Lua executor are written in **C++20**, compiled into `libdeepest.so`, and accessed through **JNI**.
+
+The project combines:
+
+- <img src="https://api.iconify.design/mdi/cellphone.svg?color=%23818cf8" width="18" height="18" alt=""> **Multi-bot manager** — add, configure, start, stop, warp, and monitor multiple bots at once.
+- <img src="https://api.iconify.design/mdi/shield-key-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Flexible login** — Google Token, GrowID (username/password), or Custom identity.
+- <img src="https://api.iconify.design/mdi/lightning-bolt-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Full automation** — auto-farm, auto-collect, rotation farming, PNB, pathfinding, fishing, chemystech, wolf, spam, brute-force ID, world monitoring, and more.
+- <img src="https://api.iconify.design/mdi/flask-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Lua 5.4 executor** — rich Lua APIs for scripting, packet callbacks/hooks, threads, HTTP/webhooks, pathfinding, world manipulation, and bot events.
+- <img src="https://api.iconify.design/mdi/database-search-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **World inspector & tools** — inspect tiles, inventory, objects/drops, bot logs, debug logs, and the item database (`items.dat`).
+
+> <img src="https://api.iconify.design/mdi/lightbulb-on-outline.svg?color=%23f5a623" width="18" height="18" alt=""> This project grew out of community protocol research and API compatibility work. It is not an official Growtopia product and is not affiliated with the game's developers.
+
+---
+
+<a id="features"></a>
+## <img src="https://api.iconify.design/mdi/star-four-points-outline.svg?color=%235b8def" width="24" height="24" alt=""> Key Features
+
+| Module | Summary |
 |---|---|
-| 🤖 **Multi-Account** | Satu bot berjalan di thread sendiri; UI tetap ringan dengan ticker 400 ms. |
-| 🔐 **Login & Auth** | Google OAuth/token record, GrowID, custom device identity, redirect server, proxy global. |
-| 🌐 **ENet Networking** | Koneksi game langsung lewat ENet, redirect chain hingga 6 leg, auto-reconnect. |
-| 📡 **Bot Service** | Foreground service + wake lock + WiFi lock + notifikasi + overlay agar sesi tetap hidup. |
-| 🗺️ **World State** | Parse map data, tile update, background tile, tile extra, drop/object, inventory, pemain, ping, gems. |
-| ⚙️ **Automation** | Auto-farm, auto-collect, anti-take gems, fast dice, fishing, pathfinder, rotation, PNB, move, BF ID, spam. |
-| 👀 **World Watching** | Deteksi moderator, auto-disconnect, auto-leave, auto-accept access, mod monitoring. |
-| 🧪 **Lua Executor** | Lua 5.4 tertanam; script bisa akses state, kirim packet, bikin thread, HTTP request, webhook, dan hook event. |
-| 📦 **Item Database** | Parser `assets/items.dat` untuk pencarian item, nama, tipe, texture, collision, grow time, dll. |
-| 🖥️ **UI Lengkap** | Tab `Bots`, `Lists`, `Proxy`, `Automation`, `Executor`, `ItemsDB`; sub-tab bot: Profil, World, Inventory, Logs, Debug. |
-| 💾 **Persistensi** | Konfigurasi bot & automation disimpan di `<filesDir>/bot.json` dengan format JSON datar. |
+| <img src="https://api.iconify.design/mdi/account-multiple-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Multi-Account** | Each bot runs on its own thread; the UI stays light with a 400 ms ticker. |
+| <img src="https://api.iconify.design/mdi/shield-key-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Login & Auth** | Google OAuth/token record, GrowID, custom device identity, server redirects, global proxy. |
+| <img src="https://api.iconify.design/mdi/lan-connect.svg?color=%23818cf8" width="18" height="18" alt=""> **ENet Networking** | Direct game connection over ENet, redirect chains up to 6 legs, auto-reconnect. |
+| <img src="https://api.iconify.design/mdi/broadcast.svg?color=%23818cf8" width="18" height="18" alt=""> **Bot Service** | Foreground service + wake lock + WiFi lock + notification + overlay to keep sessions alive. |
+| <img src="https://api.iconify.design/mdi/map-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **World State** | Parses map data, tile updates, background tiles, tile extras, drops/objects, inventory, players, ping, and gems. |
+| <img src="https://api.iconify.design/mdi/cog-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Automation** | Auto-farm, auto-collect, anti-take gems, fast dice, fishing, pathfinder, rotation, PNB, move, BF ID, spam. |
+| <img src="https://api.iconify.design/mdi/eye-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **World Watching** | Moderator detection, auto-disconnect, auto-leave, auto-accept access, mod monitoring. |
+| <img src="https://api.iconify.design/mdi/flask-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Lua Executor** | Embedded Lua 5.4; scripts can read state, send packets, spawn threads, make HTTP requests, send webhooks, and hook events. |
+| <img src="https://api.iconify.design/mdi/package-variant-closed.svg?color=%23818cf8" width="18" height="18" alt=""> **Item Database** | Parses `assets/items.dat` for item search, names, types, textures, collision, grow time, and more. |
+| <img src="https://api.iconify.design/mdi/monitor-dashboard.svg?color=%23818cf8" width="18" height="18" alt=""> **Complete UI** | Tabs: `Bots`, `Lists`, `Proxy`, `Automation`, `Executor`, `ItemsDB`; bot sub-tabs: Profile, World, Inventory, Logs, Debug. |
+| <img src="https://api.iconify.design/mdi/content-save-outline.svg?color=%23818cf8" width="18" height="18" alt=""> **Persistence** | Bot and automation configuration is stored in `<filesDir>/bot.json` using flat JSON. |
 
 ---
 
-## 🧠 Arsitektur Singkat
+<a id="architecture"></a>
+## <img src="https://api.iconify.design/mdi/cube-outline.svg?color=%235b8def" width="24" height="24" alt=""> Architecture Overview
 
 ```mermaid
 flowchart LR
-    UI["🖥️ Java UI<br/>MainActivity + Screens"] -->|JNI| Bridge["🔌 jni_bridge.cpp"]
-    Bridge --> Manager["🧠 MultiBotManager"]
-    Manager --> BotThread["🤖 Bot Thread<br/>bot_engine.cpp"]
-    Manager --> LuaThread["🧪 Lua Thread<br/>Lua 5.4"]
-    BotThread -->|ENet| Server["🌐 Growtopia Server"]
-    BotThread -->|📸 Snapshot JSON| UI
-    LuaThread -->|📤 Queue Text / Raw| BotThread
-    BotThread -->|🔔 Lua Events| LuaThread
-    BotThread -->|HTTP| JavaHttp["🌍 Java HttpBridge"]
-    Manager --> Store["💾 bot_store.cpp<br/>bot.json"]
+    UI["Java UI<br/>MainActivity + Screens"] -->|JNI| Bridge["jni_bridge.cpp"]
+    Bridge --> Manager["MultiBotManager"]
+    Manager --> BotThread["Bot Thread<br/>bot_engine.cpp"]
+    Manager --> LuaThread["Lua Thread<br/>Lua 5.4"]
+    BotThread -->|ENet| Server["Growtopia Server"]
+    BotThread -->|Snapshot JSON| UI
+    LuaThread -->|Queue Text / Raw| BotThread
+    BotThread -->|Lua Events| LuaThread
+    BotThread -->|HTTP| JavaHttp["Java HttpBridge"]
+    Manager --> Store["bot_store.cpp<br/>bot.json"]
 ```
 
-### 🔄 Alur Runtime
+### Runtime Flow
 
-1. **🖥️ UI thread** menjalankan ticker setiap 400 ms → `NativeBridge.snapshot()` → C++ `BuildSnapshot()` → JSON → `Snapshot.load()` → refresh layar aktif.
-2. **🤖 Bot thread** (satu per bot aktif) menjalankan login → koneksi ENet → redirect chain → loop packet & automation.
-3. **🧪 Lua thread** (satu per script aktif) menerima event (`Text`, `RawIncoming`, `RawOutgoing`, `Varlist`, `JoinWorld`) dan mengirim aksi lewat queue (`QueueText` / `QueueRaw`) ke bot thread.
-4. **🔒 Shared state** disimpan di `BotRuntime` dan dilindungi `std::mutex`; thread selesai di-retire asynchronous lewat reaper.
+1. **UI thread** runs a ticker every 400 ms → `NativeBridge.snapshot()` → C++ `BuildSnapshot()` → JSON → `Snapshot.load()` → refresh the active screen.
+2. **Bot thread** (one per running bot) performs login → ENet connection → redirect chain → packet loop + automation.
+3. **Lua thread** (one per running script) receives events (`Text`, `RawIncoming`, `RawOutgoing`, `Varlist`, `JoinWorld`) and sends actions through a queue (`QueueText` / `QueueRaw`) to the bot thread.
+4. **Shared state** lives in `BotRuntime` and is guarded by `std::mutex`; finished threads are retired asynchronously through the reaper.
 
-📖 Penjelasan lengkap: **[docs/ARSITEKTUR.md](docs/ARSITEKTUR.md)**
+Full explanation: **[docs/ARSITEKTUR.md](docs/ARSITEKTUR.md)**
 
 ---
 
-## 🗂️ Struktur Project
+<a id="structure"></a>
+## <img src="https://api.iconify.design/mdi/folder-outline.svg?color=%235b8def" width="24" height="24" alt=""> Project Structure
 
 ```text
 Deepest/
-├─ 📄 README.md                        # halaman utama (file ini)
-├─ 📁 docs/                            # dokumentasi lengkap bahasa Indonesia
-├─ 📦 app/
+├─ README.md                           # main page (this file)
+├─ LICENSE                             # MIT License
+├─ docs/                               # full documentation
+├─ app/
 │  ├─ build.gradle
 │  └─ src/main/
 │     ├─ AndroidManifest.xml
-│     ├─ 🗃️ assets/
-│     │  └─ items.dat                  # database item Growtopia
-│     ├─ ☕ java/com/deepest/app/       # UI Java murni
-│     │  ├─ MainActivity.java          # activity utama, tab, ticker, login Google
-│     │  ├─ BotsScreen.java            # daftar bot + sub-tab
-│     │  ├─ ProfileScreen.java         # profil & konfigurasi bot
-│     │  ├─ AutomationScreen.java      # UI automation
-│     │  ├─ LuaScreen.java             # editor & runner Lua
-│     │  ├─ ProxyScreen.java           # pengaturan proxy global
-│     │  ├─ ItemsDbScreen.java         # pencarian item
-│     │  ├─ WorldView.java             # tampilan world
-│     │  ├─ InventoryScreen.java       # inventory bot
-│     │  ├─ LogsScreen.java            # log bot
+│     ├─ assets/
+│     │  └─ items.dat                  # Growtopia item database
+│     ├─ java/com/deepest/app/         # pure Java UI
+│     │  ├─ MainActivity.java          # main activity, tabs, ticker, Google login
+│     │  ├─ BotsScreen.java            # bot list + sub-tabs
+│     │  ├─ ProfileScreen.java         # bot profile & configuration
+│     │  ├─ AutomationScreen.java      # automation UI
+│     │  ├─ LuaScreen.java             # Lua editor & runner
+│     │  ├─ ProxyScreen.java           # global proxy settings
+│     │  ├─ ItemsDbScreen.java         # item search
+│     │  ├─ WorldView.java             # world view
+│     │  ├─ InventoryScreen.java       # bot inventory
+│     │  ├─ LogsScreen.java            # bot logs
 │     │  ├─ DebugScreen.java           # debug log
 │     │  ├─ BotService.java            # foreground service
-│     │  ├─ NativeBridge.java          # deklarasi JNI
-│     │  ├─ HttpBridge.java            # HTTP dari native via Java
-│     │  ├─ Snapshot.java              # model snapshot JSON
-│     │  ├─ AutomationConfig.java      # mirror BotAutomationConfig
-│     │  └─ Ui.java                    # helper tema & widget
-│     └─ ⚙️ cpp/                       # engine C++20
+│     │  ├─ NativeBridge.java          # JNI declarations
+│     │  ├─ HttpBridge.java            # HTTP from native via Java
+│     │  ├─ Snapshot.java              # snapshot JSON model
+│     │  ├─ AutomationConfig.java      # mirror of BotAutomationConfig
+│     │  └─ Ui.java                    # theme & widget helpers
+│     └─ cpp/                          # C++20 engine
 │        ├─ CMakeLists.txt
 │        ├─ multibot_manager.hpp/.cpp  # BotRuntime, BotAccount, automation config
 │        ├─ bot_engine.cpp/.hpp        # ENet client, packet loop, automation, Lua API
-│        ├─ gt_protocol.cpp/.hpp       # protokol game, GameUpdatePacket, VariantList
-│        ├─ gt_login.cpp/.hpp          # login, token, server discovery, redirect
-│        ├─ gt_http.cpp/.hpp           # HTTP client cookie-aware
-│        ├─ itemdb.cpp/.hpp            # parser items.dat
-│        ├─ bot_store.cpp/.hpp         # persistensi bot.json
-│        ├─ jni_bridge.cpp             # entry point JNI & BuildSnapshot
-│        ├─ jni_util.cpp/.hpp          # util JNI & HttpBridge
-│        ├─ native_compat.cpp/.hpp     # shim Android
-│        ├─ mini_json.hpp              # JSON helper ringan
-│        ├─ compat.hpp                 # kompatibilitas platform
-│        └─ 📚 third_party/
-│           ├─ enet/                   # ENet (sumber: github.com/northXD)
+│        ├─ gt_protocol.cpp/.hpp       # game protocol, GameUpdatePacket, VariantList
+│        ├─ gt_login.cpp/.hpp          # login, token, server discovery, redirects
+│        ├─ gt_http.cpp/.hpp           # cookie-aware HTTP client
+│        ├─ itemdb.cpp/.hpp            # items.dat parser
+│        ├─ bot_store.cpp/.hpp         # bot.json persistence
+│        ├─ jni_bridge.cpp             # JNI entry points & BuildSnapshot
+│        ├─ jni_util.cpp/.hpp          # JNI utilities & HttpBridge
+│        ├─ native_compat.cpp/.hpp     # Android shims
+│        ├─ mini_json.hpp              # lightweight JSON helpers
+│        ├─ compat.hpp                 # platform compatibility
+│        └─ third_party/
+│           ├─ enet/                   # ENet (source: github.com/northXD)
 │           └─ lua54/                  # Lua 5.4 (lua.org)
 ├─ build.gradle
 ├─ settings.gradle
 └─ gradle.properties
 ```
 
-📖 Penjelasan tiap file: **[docs/ARSITEKTUR.md](docs/ARSITEKTUR.md)**
+File-by-file explanation: **[docs/ARSITEKTUR.md](docs/ARSITEKTUR.md)**
 
 ---
 
-## 🛠️ Persyaratan Build
+<a id="requirements"></a>
+## <img src="https://api.iconify.design/mdi/wrench-outline.svg?color=%235b8def" width="24" height="24" alt=""> Build Requirements
 
-| 🧰 Komponen | 📌 Versi / Lokasi |
+| Component | Version / Location |
 |---|---|
-| 📱 Android SDK | compileSdk **36**, buildTools **36.1.0** |
-| ⚙️ Android NDK | **27.0.12077973** |
-| 🔧 CMake | **3.22.1** |
-| 🐘 Gradle | **8.13** (jangan Gradle 9.x; AGP 8.13.2 tidak kompatibel) |
-| 🧩 Android Gradle Plugin | **8.13.2** |
-| ☕ JDK untuk Gradle | JDK 21 (Android Studio JBR); target compile Java **17** |
-| 📱 Min SDK | 26 (Android 8.0) |
-| 🎯 Target SDK | 35 |
-| 🧬 ABI | `arm64-v8a`, `x86_64` |
-| ⚡ C++ | C++20 (`-O2 -fexceptions -frtti`) |
+| Android SDK | compileSdk **36**, buildTools **36.1.0** |
+| Android NDK | **27.0.12077973** |
+| CMake | **3.22.1** |
+| Gradle | **8.13** (do not use Gradle 9.x; AGP 8.13.2 is incompatible) |
+| Android Gradle Plugin | **8.13.2** |
+| JDK for Gradle | JDK 21 (Android Studio JBR); Java compile target **17** |
+| Min SDK | 26 (Android 8.0) |
+| Target SDK | 35 |
+| ABI | `arm64-v8a`, `x86_64` |
+| C++ | C++20 (`-O2 -fexceptions -frtti`) |
 
-> ⚠️ Tidak ada Gradle Wrapper di repo ini. Gunakan Gradle 8.13 yang tersedia di mesin/CI.
+> <img src="https://api.iconify.design/mdi/alert-outline.svg?color=%23f5a623" width="18" height="18" alt=""> This repository has no Gradle Wrapper. Use Gradle 8.13 available on your machine or CI.
 
 ---
 
-## 🚀 Cara Build & Install
+<a id="build"></a>
+## <img src="https://api.iconify.design/mdi/rocket-launch-outline.svg?color=%235b8def" width="24" height="24" alt=""> Build & Install
 
-### 1️⃣ Build Debug APK
+### 1. Build the Debug APK
 
 **Windows PowerShell:**
 
@@ -181,62 +192,64 @@ Deepest/
 & 'C:\Users\HYPE AMD\.gradle\wrapper\dists\gradle-8.13-bin\5xuhj0ry160q40clulazy9h7d\gradle-8.13\bin\gradle.bat' :app:assembleDebug --console=plain
 ```
 
-Atau, jika `gradle` 8.13 ada di `PATH`:
+Or, if `gradle` 8.13 is on your `PATH`:
 
 ```bash
 gradle :app:assembleDebug --console=plain
 ```
 
-📦 Output APK:
+APK output:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 2️⃣ Install ke Perangkat/Emulator
+### 2. Install on a Device/Emulator
 
 ```powershell
 & 'C:\Users\HYPE AMD\AppData\Local\Android\Sdk\platform-tools\adb.exe' install -r 'app\build\outputs\apk\debug\app-debug.apk'
 ```
 
-Atau:
+Or:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 3️⃣ Debug Log
+### 3. Debug Logs
 
 ```bash
 adb logcat -s Deepest
 ```
 
-📖 Detail build, konfigurasi Gradle, dan troubleshooting: **[docs/BUILD.md](docs/BUILD.md)**
+Build details, Gradle configuration, and troubleshooting: **[docs/BUILD.md](docs/BUILD.md)**
 
 ---
 
-## ⚙️ Konfigurasi Bot & Automation
+<a id="configuration"></a>
+## <img src="https://api.iconify.design/mdi/cog-outline.svg?color=%235b8def" width="24" height="24" alt=""> Bot & Automation Configuration
 
-Konfigurasi bot disimpan di `<filesDir>/bot.json`. Field utama:
+Bot configuration is stored in `<filesDir>/bot.json`. Main fields:
 
-- 🪪 **Identitas**: `name`, `loginMode` (`google` / `growid` / custom), `token`, `username`, `password`, `targetWorld`, `luaScript`.
-- 🌱 **Auto Farm**: `autoFarm`, `itemId`, `punchDelayMs`, `placeDelayMs`, `put`, `breakBlocks`, `collect`, `box[25]`.
-- 🧲 **Collect**: `autoCollect`, `collectRadius`, `collectDelayMs`, `antiTakeGems`.
-- 🔁 **Rotation**: `rotationEnabled`, `rotationWorld`, `rotationStorageWorld*`, `rotationBlockId`, `rotationSeedId`, `rotationHits`, delay per tahap, lebar & arah scan, `rotationDropWTW`, `rotationDoorBlockId*`.
-- 🧩 **Modul lain**: fishing, chemystech, wolf, spam, BF ID, move, auto-disconnect, auto-leave, auto-accept access, auto-reconnect, debug mask.
+- **Identity**: `name`, `loginMode` (`google` / `growid` / custom), `token`, `username`, `password`, `targetWorld`, `luaScript`.
+- **Auto Farm**: `autoFarm`, `itemId`, `punchDelayMs`, `placeDelayMs`, `put`, `breakBlocks`, `collect`, `box[25]`.
+- **Collect**: `autoCollect`, `collectRadius`, `collectDelayMs`, `antiTakeGems`.
+- **Rotation**: `rotationEnabled`, `rotationWorld`, `rotationStorageWorld*`, `rotationBlockId`, `rotationSeedId`, `rotationHits`, per-stage delays, scan width & direction, `rotationDropWTW`, `rotationDoorBlockId*`.
+- **Other modules**: fishing, chemystech, wolf, spam, BF ID, move, auto-disconnect, auto-leave, auto-accept access, auto-reconnect, debug mask.
 
-📖 Daftar lengkap field, arti, dan nilainya: **[docs/AUTOMATION.md](docs/AUTOMATION.md)**
+Full field list, meanings, and values: **[docs/AUTOMATION.md](docs/AUTOMATION.md)**
 
 ---
 
-## 🧪 Lua Executor
+<a id="lua"></a>
+## <img src="https://api.iconify.design/mdi/flask-outline.svg?color=%235b8def" width="24" height="24" alt=""> Lua Executor
 
-Deepest menanamkan **Lua 5.4** dan menyediakan API global (camelCase & PascalCase) untuk kebutuhan bot:
+Deepest embeds **Lua 5.4** and exposes global APIs (camelCase & PascalCase) for bot scripting:
 
 ```lua
--- 🧪 Contoh: log posisi, inventory, dan tile
+-- Example: log position, inventory, and tile
 local me = getLocal()
-log("Saya di " .. me.tile_x .. "," .. me.tile_y)
+log("I am at " .. me.tile_x .. "," .. me.tile_y)
 
 for _, item in pairs(getInventory()) do
     log(item.id .. " x" .. item.amount)
@@ -245,52 +258,64 @@ end
 local t = getTile(10, 5)
 log("FG=" .. t.fg .. " BG=" .. t.bg .. " flags=" .. t.flags)
 
--- 📤 Kirim text packet
+-- Send a text packet
 sendText("action|say\n|Hello from Deepest!")
 ```
 
-📚 Kategori API: networking, world/tile, players/objects/inventory, item info, pathfinding, callback/hook, thread, HTTP/webhook, proxy/device identity, utility.
+API categories: networking, world/tiles, players/objects/inventory, item info, pathfinding, callbacks/hooks, threads, HTTP/webhooks, proxy/device identity, utilities.
 
-📖 Referensi lengkap fungsi, alias, event, dan struktur data: **[docs/LUA_API.md](docs/LUA_API.md)**
+Full reference of functions, aliases, events, and data structures: **[docs/LUA_API.md](docs/LUA_API.md)**
 
 ---
 
-## 📚 Dokumentasi Lengkap
+<a id="docs"></a>
+## <img src="https://api.iconify.design/mdi/book-open-page-variant-outline.svg?color=%235b8def" width="24" height="24" alt=""> Full Documentation
 
-| 📘 Dokumen | 🧭 Isi |
+| Document | Contents |
 |---|---|
-| 🏗️ [docs/ARSITEKTUR.md](docs/ARSITEKTUR.md) | Arsitektur UI, JNI, bot thread, Lua thread, shared state, persistensi |
-| 🛠️ [docs/BUILD.md](docs/BUILD.md) | Persyaratan build, langkah build, konfigurasi, menambah source/JNI |
-| ⚙️ [docs/AUTOMATION.md](docs/AUTOMATION.md) | Semua modul automation dan konfigurasinya |
-| 🧪 [docs/LUA_API.md](docs/LUA_API.md) | Daftar API Lua, struct, event/callback, contoh script |
-| 📡 [docs/PROTOKOL.md](docs/PROTOKOL.md) | Protokol game, packet type, login flow, map/tile parsing, catatan kompatibilitas |
-| 🩺 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Masalah umum build, login, koneksi, Lua, dan cara debug |
-| 🙏 [docs/KREDIT_DAN_LISENSI.md](docs/KREDIT_DAN_LISENSI.md) | Kredit library pihak ketiga, referensi komunitas, dan lisensi |
+| [docs/ARSITEKTUR.md](docs/ARSITEKTUR.md) | UI, JNI, bot thread, Lua thread, shared state, persistence |
+| [docs/BUILD.md](docs/BUILD.md) | Build requirements, build steps, configuration, adding sources/JNI |
+| [docs/AUTOMATION.md](docs/AUTOMATION.md) | All automation modules and their configuration |
+| [docs/LUA_API.md](docs/LUA_API.md) | Lua API list, structs, events/callbacks, script examples |
+| [docs/PROTOKOL.md](docs/PROTOKOL.md) | Game protocol, packet types, login flow, map/tile parsing, compatibility notes |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Common build, login, connection, Lua, and debugging issues |
+| [docs/KREDIT_DAN_LISENSI.md](docs/KREDIT_DAN_LISENSI.md) | Third-party libraries, community references, and licenses |
 
 ---
 
-## 🙏 Kredit & Library Pihak Ketiga
+<a id="credits"></a>
+## <img src="https://api.iconify.design/mdi/heart-outline.svg?color=%235b8def" width="24" height="24" alt=""> Credits & Third-Party Libraries
 
-| 🧩 Komponen | 🔗 Sumber | 📝 Catatan |
+| Component | Source | Notes |
 |---|---|---|
-| 🌐 **ENet** | [github.com/northXD](https://github.com/northXD) | Library networking UDP yang di-vendor di `app/src/main/cpp/third_party/enet` (termasuk stub SOCKS5 `nxrth_socks5`). |
-| 🧪 **Lua 5.4** | [lua.org](https://www.lua.org/) | Embedded scripting engine, source di-vendor di `third_party/lua54`. |
-| 🛠️ **Android SDK / NDK / CMake** | Google / Kitware | Toolchain build native. |
-| 🐘 **Gradle & Android Gradle Plugin** | Gradle / Google | Build system. |
-| 📖 **Referensi Komunitas** | Growlauncher API Docs (IniEyyy / PowerKuy), nxrth, DeepInternal, osgt, dan dokumentasi komunitas lain | Pembanding perilaku protokol/API; bukan pengganti basecode. |
-| 📦 **items.dat** | Aset game | Data item untuk `ItemDb`. |
+| **ENet** | [github.com/northXD](https://github.com/northXD) | UDP networking library vendored at `app/src/main/cpp/third_party/enet` (including the SOCKS5 stub `nxrth_socks5`). |
+| **Lua 5.4** | [lua.org](https://www.lua.org/) | Embedded scripting engine, source vendored at `third_party/lua54`. |
+| **Android SDK / NDK / CMake** | Google / Kitware | Native build toolchain. |
+| **Gradle & Android Gradle Plugin** | Gradle / Google | Build system. |
+| **Community References** | Growlauncher API Docs (IniEyyy / PowerKuy), nxrth, DeepInternal, osgt, and other community documentation | Used to compare protocol/API behavior; not a replacement for the base code. |
+| **items.dat** | Game assets | Item data for `ItemDb`. |
 
-📖 Detail lisensi & atribusi: **[docs/KREDIT_DAN_LISENSI.md](docs/KREDIT_DAN_LISENSI.md)**
+License and attribution details: **[docs/KREDIT_DAN_LISENSI.md](docs/KREDIT_DAN_LISENSI.md)**
 
 ---
 
-## ⚠️ Disclaimer
+<a id="license"></a>
+## <img src="https://api.iconify.design/mdi/license.svg?color=%235b8def" width="24" height="24" alt=""> License
 
-Project ini dibuat untuk **tujuan riset, pembelajaran, dan pengujian internal**. Penggunaan bot/automation pada layanan pihak ketiga dapat melanggar ketentuan layanan mereka. Pengguna bertanggung jawab penuh atas penggunaan project ini. Project ini **tidak berafiliasi** dengan Growtopia, Ubisoft, atau pemilik merek terkait.
+This project is released under the **MIT License**. See [LICENSE](LICENSE) for the full text.
+
+Vendored third-party components keep their own licenses: ENet (MIT) and Lua 5.4 (MIT). See [docs/KREDIT_DAN_LISENSI.md](docs/KREDIT_DAN_LISENSI.md) for attribution details.
+
+---
+
+<a id="disclaimer"></a>
+## <img src="https://api.iconify.design/mdi/alert-outline.svg?color=%235b8def" width="24" height="24" alt=""> Disclaimer
+
+This project is intended for **research, learning, and internal testing**. Using bots or automation on third-party services may violate their terms of service. You are fully responsible for how you use this project. This project is **not affiliated** with Growtopia, Ubisoft, or the owners of any related trademarks.
 
 <div align="center">
 
-### 🤖 Deepest
+### Deepest
 **Java UI · C++20 Engine · ENet · Lua 5.4**
 
 </div>

@@ -1,240 +1,240 @@
-# Arsitektur Deepest
+# Deepest Architecture
 
-Dokumen ini menjelaskan bagaimana UI Java, JNI, engine C++20, Lua executor, dan penyimpanan data saling terhubung.
+This document explains how the Java UI, JNI, C++20 engine, Lua executor, and persistence layer fit together.
 
-## 1. Gambaran Besar
+## 1. High-Level Overview
 
-Deepest terdiri dari tiga lapisan utama:
+Deepest has three main layers:
 
-| Lapisan | Teknologi | Tanggung jawab |
+| Layer | Technology | Responsibility |
 |---|---|---|
-| **UI** | Java murni (tanpa AndroidX) | Menampilkan bot, world, inventory, log, automation, executor Lua, ItemsDB |
-| **JNI Bridge** | `libdeepest.so` + `jni_bridge.cpp` | Menghubungkan UI dengan engine, mengubah state menjadi JSON |
-| **Engine** | C++20 | Login, ENet, protokol, parsing world, automation, Lua executor, HTTP, persistensi |
+| **UI** | Pure Java (no AndroidX) | Displays bots, world, inventory, logs, automation, Lua executor, ItemsDB |
+| **JNI Bridge** | `libdeepest.so` + `jni_bridge.cpp` | Connects the UI to the engine and converts state to JSON |
+| **Engine** | C++20 | Login, ENet, protocol, world parsing, automation, Lua executor, HTTP, persistence |
 
-Tidak ada dependency Gradle pihak ketiga. Semua widget memakai `android.*` dan helper di `Ui.java`.
+There are no third-party Gradle dependencies. All widgets use `android.*` and helpers from `Ui.java`.
 
-## 2. Alur UI
+## 2. UI Flow
 
-### Activity dan Ticker
+### Activity and Ticker
 
-`MainActivity` adalah satu-satunya Activity. Setiap **400 ms**, ticker memanggil:
+`MainActivity` is the only Activity. Every **400 ms**, the ticker calls:
 
 ```text
 NativeBridge.snapshot()
   -> jni_bridge.cpp: BuildSnapshot()
-  -> JSON state seluruh bot
+  -> JSON state for all bots
   -> Snapshot.load()
   -> currentScreen.refresh()
 ```
 
-Setiap `TabScreen` mengimplementasikan:
+Each `TabScreen` implements:
 
-- `build()` — membuat view sekali.
-- `refresh()` — dipanggil setiap tick; harus murah dan hanya rebuild jika signature berubah.
+- `build()` — creates views once.
+- `refresh()` — called every tick; must be cheap and only rebuild when the signature changes.
 
-Tab utama (`TAB_NAMES`): `Bots`, `Lists`, `Proxy`, `Automation`, `Executor`, `ItemsDB`.
+Main tabs (`TAB_NAMES`): `Bots`, `Lists`, `Proxy`, `Automation`, `Executor`, `ItemsDB`.
 
-Sub-tab pada `BotsScreen`: `Profil`, `World`, `Inventory`, `Logs`, `Debug`.
+Sub-tabs in `BotsScreen`: `Profile`, `World`, `Inventory`, `Logs`, `Debug`.
 
-### Login Google di UI
+### Google Login in the UI
 
-`MainActivity` menyediakan bantuan login Google:
+`MainActivity` provides Google login assistance:
 
-- `NativeBridge.generateGoogleLink()` membuat URL login.
-- Pengguna login di browser, lalu menyalin URL akhir atau seluruh teks halaman.
-- `NativeBridge.fetchGoogleValidate(url, rid, wk)` mengekstrak token/validasi.
-- Hasilnya dipakai sebagai identitas bot mode Google.
+- `NativeBridge.generateGoogleLink()` creates the login URL.
+- The user signs in through a browser, then copies the final URL or the entire page text.
+- `NativeBridge.fetchGoogleValidate(url, rid, wk)` extracts the token/validation data.
+- The result is used as the identity for Google-mode bots.
 
-UI tidak melakukan verifikasi jaringan sendiri; semua proses berat ada di native.
+The UI does not perform network verification itself; all heavy work happens in native code.
 
 ## 3. JNI Bridge
 
-Deklarasi di `NativeBridge.java` harus cocok persis dengan implementasi `Java_com_deepest_app_NativeBridge_*` di `jni_bridge.cpp`.
+Declarations in `NativeBridge.java` must match the `Java_com_deepest_app_NativeBridge_*` implementations in `jni_bridge.cpp`.
 
-Fungsi utama:
+Main functions:
 
-| Fungsi | Kegunaan |
+| Function | Purpose |
 |---|---|
-| `init(filesDir, cacheDir)` | Inisialisasi path, ItemDb, dan state native |
-| `snapshot()` | JSON lengkap seluruh bot untuk UI |
-| `addBot`, `addGrowIdBot`, `setBotConfig` | Manajemen akun |
-| `startBot`, `stopBot`, `stopAll` | Siklus hidup sesi |
-| `warpBot`, `moveBot`, `interactBot`, `dropItem`, `trashItem` | Aksi langsung ke bot |
-| `setBotAutomation`, `patchBotAutomation` | Update automation penuh / parsial |
-| `setBotLuaScript`, `runBotLua`, `stopBotLua` | Eksekusi Lua |
-| `generateGoogleLink`, `fetchGoogleValidate`, `validateToken` | Login Google |
-| `saveBots`, `loadBots` | Persistensi manual |
-| `itemDbQuery` | Pencarian item dari `items.dat` |
-| `setScreenSize`, `logBot`, `clearBotDebugLog` | Utilitas |
+| `init(filesDir, cacheDir)` | Initializes paths, ItemDb, and native state |
+| `snapshot()` | Full JSON snapshot of every bot for the UI |
+| `addBot`, `addGrowIdBot`, `setBotConfig` | Account management |
+| `startBot`, `stopBot`, `stopAll` | Session lifecycle |
+| `warpBot`, `moveBot`, `interactBot`, `dropItem`, `trashItem` | Direct bot actions |
+| `setBotAutomation`, `patchBotAutomation` | Full / partial automation updates |
+| `setBotLuaScript`, `runBotLua`, `stopBotLua` | Lua execution |
+| `generateGoogleLink`, `fetchGoogleValidate`, `validateToken` | Google login |
+| `saveBots`, `loadBots` | Manual persistence |
+| `itemDbQuery` | Item search from `items.dat` |
+| `setScreenSize`, `logBot`, `clearBotDebugLog` | Utilities |
 
-Native juga menulis mirror snapshot ke `<filesDir>/live_snapshot.json` (di-throttle sekitar 500 ms) untuk debugging.
+Native also writes a snapshot mirror to `<filesDir>/live_snapshot.json` (throttled to about 500 ms) for debugging.
 
-## 4. Runtime Bot
+## 4. Bot Runtime
 
-### Struktur Data
+### Data Structures
 
-**`BotAccount`** (persisten):
+**`BotAccount`** (persistent):
 
-- Identitas: `name`, `loginMode`, `token`, `username`, `password`, `targetWorld`, `luaScript`.
+- Identity: `name`, `loginMode`, `token`, `username`, `password`, `targetWorld`, `luaScript`.
 - Automation: `BotAutomationConfig`.
-- Handle thread bot & Lua.
+- Bot and Lua thread handles.
 
-**`BotRuntime`** (live, dilindungi `mu`):
+**`BotRuntime`** (live state, guarded by `mu`):
 
-- Status koneksi: `status`, `world`, `error`, `inWorld`, `loginRejected`, `autoDisconnected`.
-- Statistik: `gems`, `ping`, `playtime`.
-- World: `tiles`, `tileBg`, `tileExtras`, `worldWidth`, `worldHeight`, `worldVersion`, posisi lokal.
-- Entity: drops, pemain, NPC, inventory, object.
-- Log: `logs`, `debugLog`.
-- Atomik: `running`, `stopRequested`, `warpPending`, `luaRunning`, `luaStopRequested`.
-- Queue Lua: event masuk dan aksi keluar.
+- Connection state: `status`, `world`, `error`, `inWorld`, `loginRejected`, `autoDisconnected`.
+- Stats: `gems`, `ping`, `playtime`.
+- World: `tiles`, `tileBg`, `tileExtras`, `worldWidth`, `worldHeight`, `worldVersion`, local position.
+- Entities: drops, players, NPCs, inventory, objects.
+- Logs: `logs`, `debugLog`.
+- Atomics: `running`, `stopRequested`, `warpPending`, `luaRunning`, `luaStopRequested`.
+- Lua queues: incoming events and outgoing actions.
 
-### Satu Thread per Bot
+### One Thread per Bot
 
 `MultiBotManager::StartBot` → `RunBotSession`:
 
-1. Loop login dan ambil token.
-2. `RunConnectedChain`: koneksi ENet, ikuti redirect hingga **6 leg**.
-3. Parse map, inventory, drop, pemain.
-4. Jalankan packet loop + tick automation.
-5. Auto-reconnect jika koneksi putus, kecuali dihentikan, ditolak, `autoDisconnect`, atau `autoReconnect == false`.
+1. Loop login and obtain a token.
+2. `RunConnectedChain`: connect ENet and follow redirects up to **6 legs**.
+3. Parse map, inventory, drops, and players.
+4. Run the packet loop and automation tick.
+5. Auto-reconnect when the connection drops, unless stopped, rejected, `autoDisconnect`, or `autoReconnect == false`.
 
-Thread tidak pernah di-join dari UI thread. `RetireThread` / `EnsureReaper` melakukan join selesai secara asynchronous.
+Threads are never joined on the UI thread. `RetireThread` / `EnsureReaper` join finished threads asynchronously.
 
-### Sinkronisasi
+### Synchronization
 
-- Semua field mutable `BotRuntime` diakses dengan `std::lock_guard<std::mutex>`.
-- Salin data di bawah lock, lalu lakukan pekerjaan lambat (sleep, network, logging) di luar lock.
-- Semua loop memeriksa `stopRequested` / `luaStopRequested`.
+- All mutable `BotRuntime` fields are accessed under `std::lock_guard<std::mutex>`.
+- Copy data under the lock, then do slow work (sleep, network, logging) outside it.
+- Every loop checks `stopRequested` / `luaStopRequested`.
 
-## 5. Login dan Jaringan
+## 5. Login and Networking
 
 ### Login (`gt_login.*`)
 
-- `FetchServerData` mengambil daftar server.
-- `ParseTokenInput` mem-parse token Google atau identitas custom.
-- `LoginAndFetchToken` melakukan login GrowID/Google dan mengambil token sesi.
-- `BuildGatewayPacket` / `BuildRedirectPacket` membangun paket gateway/redirect.
-- Redirect chain dapat berpindah server beberapa kali sebelum masuk world.
+- `FetchServerData` retrieves the server list.
+- `ParseTokenInput` parses Google tokens or custom identities.
+- `LoginAndFetchToken` performs GrowID/Google login and obtains a session token.
+- `BuildGatewayPacket` / `BuildRedirectPacket` build gateway/redirect packets.
+- The redirect chain may move across several servers before entering a world.
 
-Mode login:
+Login modes:
 
-| Mode | Isi |
+| Mode | Contents |
 |---|---|
-| `Google Token` | Token Google / token record hasil login browser |
+| `Google Token` | Google token / token record from browser login |
 | `GrowID` | Username + password |
-| `Custom` | Identitas perangkat: `email\|MAC\|RID\|WK\|hash\|platform\|LToken` |
+| `Custom` | Device identity: `email\|MAC\|RID\|WK\|hash\|platform\|LToken` |
 
 ### ENet
 
-- Library ENet di-vendor di `third_party/enet` (sumber: `github.com/northXD`).
-- Konstanta protokol di `gt_protocol.hpp`: `kGameVersion = "5.63"`, `kProtocol = 229`, `kFHash`.
-- Pesan ENet: `ServerHello (1)`, `Text (2)`, `GameMessage (3)`, `GameUpdate (4)`, `Track (6)`, `ClientLogRequest (7)`.
-- `GameUpdatePacket` berukuran 56 byte; `extended` flag menandakan ada `extraData`.
-- `VariantList` dipakai untuk data berstruktur seperti inventory dan beberapa event.
+- ENet is vendored at `third_party/enet` (source: `github.com/northXD`).
+- Protocol constants live in `gt_protocol.hpp`: `kGameVersion = "5.63"`, `kProtocol = 229`, `kFHash`.
+- ENet messages: `ServerHello (1)`, `Text (2)`, `GameMessage (3)`, `GameUpdate (4)`, `Track (6)`, `ClientLogRequest (7)`.
+- `GameUpdatePacket` is 56 bytes; the `extended` flag means `extraData` follows.
+- `VariantList` carries structured data such as inventory and some events.
 
 ### HTTP
 
-Native tidak membuka socket HTTP langsung. Alur:
+Native does not open raw HTTP sockets. The flow is:
 
 ```text
 gt_http.cpp HttpClient
   -> di::android::HttpRequest
   -> Java HttpBridge.request
-  -> response kembali ke native
+  -> response returns to native
 ```
 
-Proxy diatur global melalui `SetDiHttpProxy` / `SetGlobalHttpProxy`.
+The proxy is configured globally via `SetDiHttpProxy` / `SetGlobalHttpProxy`.
 
-## 6. Parsing World
+## 6. World Parsing
 
-Saat `SendMapData` diterima, `ParseMapData` mengisi:
+When `SendMapData` arrives, `ParseMapData` fills:
 
-- `runtime->tiles` — foreground tile.
-- `runtime->tileBg` — background tile.
-- `runtime->tileExtras` — tile extra (door, sign, lock, seed, dll).
+- `runtime->tiles` — foreground tiles.
+- `runtime->tileBg` — background tiles.
+- `runtime->tileExtras` — tile extras (door, sign, lock, seed, etc.).
 - `worldWidth`, `worldHeight`, `worldVersion`.
 
-Update tile (`SendTileUpdateData`, `SendTileUpdateDataMultiple`, `TileChangeRequest`) memperbarui tile dan extra terkait.
+Tile updates (`SendTileUpdateData`, `SendTileUpdateDataMultiple`, `TileChangeRequest`) refresh tiles and related extras.
 
-Status tile disimpan sebagai bit flag. Bit internal `0x40` dipakai sebagai penanda "ready" dari seed extra; jangan mengubah maknanya tanpa menyesuaikan parser dan snapshot.
+Tile status is stored as bit flags. Internal bit `0x40` is used as the "ready" marker from seed extras; do not change its meaning without updating the parser and snapshot.
 
-Data lain yang di-parse:
+Other parsed data:
 
 - **Inventory**: `SendInventoryState`, `ModifyItemInventory`, `ItemChangeObject`.
-- **Drop/object**: object pada world dan posisinya.
-- **Pemain**: `OnSpawn`, `OnSetPos`, `State`, `SetCharacterState`, `OnSetBux`.
-- **Tile extra**: `ReadTileString` dan `ParseTileExtraInfo` untuk Door, Sign, Lock, Seed.
-- **NPC**: struktur `BotNpcInfo` dan Lua `getNpc` tersedia; belum ada handler packet NPC yang lengkap.
+- **Drops/objects**: world objects and their positions.
+- **Players**: `OnSpawn`, `OnSetPos`, `State`, `SetCharacterState`, `OnSetBux`.
+- **Tile extras**: `ReadTileString` and `ParseTileExtraInfo` for Door, Sign, Lock, and Seed.
+- **NPCs**: the `BotNpcInfo` struct and Lua `getNpc` exist, but there is no complete NPC packet handler yet.
 
-### Field yang Sengaja Masih Placeholder
+### Fields Intentionally Left as Placeholders
 
-Field berikut ada di struktur/Lua agar kompatibel dengan API komunitas, tetapi **belum diisi parser**:
+The following fields exist in the struct/Lua API for compatibility with community APIs, but **no parser fills them yet**:
 
 - `NetAvatar`: `quickSlot`, `backpackSlot`, `selectedItem`, `punchId`, `gemsCollected`.
-- `getAccesslist`, `getGhost` / `GetGhost` mengembalikan tabel kosong.
-- `getNPCList` belum diregistrasi; yang ada hanya `getNpc`.
+- `getAccesslist`, `getGhost` / `GetGhost` return empty tables.
+- `getNPCList` is not registered; only `getNpc` exists.
 
-Jangan menambah parser spekulatif tanpa verifikasi format packet dari game.
+Do not add speculative parsers without verifying the packet format from the game.
 
 ## 7. Lua Executor
 
-### Thread dan Event
+### Thread and Events
 
-- Satu thread Lua per bot yang menjalankan script (`RunBotLuaScript`).
-- Bot thread mengirim event lewat `BotRuntime::PushLuaEvent`: `Text`, `RawIncoming`, `RawOutgoing`, `Varlist`, `JoinWorld`.
-- Lua thread memproses callback/hook lewat `BotLuaPump`.
-- Aksi Lua tidak menyentuh ENet langsung; aksi masuk queue `QueueText` / `QueueRaw`, lalu dikonsumsi bot thread.
+- One Lua thread per bot running a script (`RunBotLuaScript`).
+- The bot thread sends events through `BotRuntime::PushLuaEvent`: `Text`, `RawIncoming`, `RawOutgoing`, `Varlist`, `JoinWorld`.
+- The Lua thread processes callbacks/hooks through `BotLuaPump`.
+- Lua actions never touch ENet directly; actions enter the `QueueText` / `QueueRaw` queues and are consumed by the bot thread.
 
-### Callback dan Hook
+### Callbacks and Hooks
 
-- `AddCallback(name, event, fn)` — daftarkan callback bernama.
-- `AddHook(event, name, fn)` — daftarkan hook untuk event (`OnPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`).
-- `RemoveCallback` / `RemoveCallbacks` — hapus callback.
-- `runThread(fn)` — thread Lua tambahan; `killThread`, `killAllThreads`, `getThreadsID`.
+- `AddCallback(name, event, fn)` — register a named callback.
+- `AddHook(event, name, fn)` — register a hook for an event (`OnPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`).
+- `RemoveCallback` / `RemoveCallbacks` — remove callbacks.
+- `runThread(fn)` — additional Lua thread; `killThread`, `killAllThreads`, `getThreadsID`.
 
-### Penghentian
+### Stopping
 
-- `stopBotLua()` mengeset `luaStopRequested`.
-- Count hook Lua memeriksa flag tersebut dan membatalkan script.
-- `sleep(ms)` mengeluarkan hasil sementara sambil memompa `BotLuaPump` agar callback tetap jalan.
+- `stopBotLua()` sets `luaStopRequested`.
+- A Lua count hook checks that flag and aborts the script.
+- `sleep(ms)` yields while pumping `BotLuaPump` so callbacks keep running.
 
-## 8. Persistensi dan Aset
+## 8. Persistence and Assets
 
-| File | Lokasi | Isi |
+| File | Location | Contents |
 |---|---|---|
-| `bot.json` | `<filesDir>/bot.json` | Daftar bot, identitas, automation, Lua script |
-| `live_snapshot.json` | `<filesDir>/live_snapshot.json` | Mirror snapshot untuk debug |
-| `items.dat` | `<filesDir>/items.dat` | Disalin dari `assets/items.dat` saat start |
-| APK | `app/build/outputs/apk/debug/` | Hasil build |
+| `bot.json` | `<filesDir>/bot.json` | Bot list, identities, automation, Lua scripts |
+| `live_snapshot.json` | `<filesDir>/live_snapshot.json` | Snapshot mirror for debugging |
+| `items.dat` | `<filesDir>/items.dat` | Copied from `assets/items.dat` at startup |
+| APK | `app/build/outputs/apk/debug/` | Build output |
 
-`bot.json` memakai format flat-key JSON (`mini_json.hpp`). Key yang sudah ada tidak boleh di-rename karena data pengguna lama bergantung padanya.
+`bot.json` uses flat-key JSON (`mini_json.hpp`). Existing keys must not be renamed because old user data depends on them.
 
-## 9. Panduan Pengembangan Singkat
+## 9. Quick Development Guide
 
-### Menambah Opsi Automation
+### Adding an Automation Option
 
-1. Tambah field + default di `BotAutomationConfig` (`multibot_manager.hpp`).
-2. Tambah key di `AutomationToJson` dan `AutomationFromJson` (`jni_bridge.cpp`).
-3. Tambah simpan/baca di `bot_store.cpp`.
-4. Tambah field, `fromJson`, `toJson` di `AutomationConfig.java`.
-5. Tambah UI di `AutomationScreen.java`; edit `draft` lalu panggil `push()`.
-6. Implementasi di tick `RunConnectedChain` (`bot_engine.cpp`).
+1. Add the field + default in `BotAutomationConfig` (`multibot_manager.hpp`).
+2. Add the key to `AutomationToJson` and `AutomationFromJson` (`jni_bridge.cpp`).
+3. Add save/read handling in `bot_store.cpp`.
+4. Add the field, `fromJson`, and `toJson` in `AutomationConfig.java`.
+5. Add UI in `AutomationScreen.java`; edit `draft` and call `push()`.
+6. Implement it in the `RunConnectedChain` tick (`bot_engine.cpp`).
 
-### Menambah Fungsi Lua
+### Adding a Lua Function
 
-1. Tulis `BotLuaXxx` di `bot_engine.cpp`.
-2. Registrasi di `RegisterBotLua` dengan alias camelCase/PascalCase.
-3. Aksi keluar lewat queue runtime; jangan mengakses ENet dari thread Lua.
+1. Write `BotLuaXxx` in `bot_engine.cpp`.
+2. Register it in `RegisterBotLua` with camelCase/PascalCase aliases.
+3. Send outbound actions through the runtime queues; never access ENet from the Lua thread.
 
-### Menambah File C++
+### Adding a C++ File
 
-Tambahkan source ke `add_library(deepest SHARED ...)` di `app/src/main/cpp/CMakeLists.txt`, lalu rebuild.
+Add the source to `add_library(deepest SHARED ...)` in `app/src/main/cpp/CMakeLists.txt`, then rebuild.
 
-### Menambah Field Snapshot
+### Adding a Snapshot Field
 
-Tambahkan di `BuildSnapshot` (salin di bawah lock, escape string) → parse di `Snapshot.java` → tampilkan di screen.
+Add it in `BuildSnapshot` (copy under the lock, escape strings) → parse in `Snapshot.java` → display it on the screen.
 
-Detail build: [BUILD.md](BUILD.md)  
-Detail API Lua: [LUA_API.md](LUA_API.md)
+Build details: [BUILD.md](BUILD.md)  
+Lua API details: [LUA_API.md](LUA_API.md)

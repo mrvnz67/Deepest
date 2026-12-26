@@ -1,8 +1,8 @@
-# Build & Instalasi
+# Build & Installation
 
-## 1. Persyaratan
+## 1. Requirements
 
-| Komponen | Versi / Lokasi |
+| Component | Version / Location |
 |---|---|
 | Android SDK Platform | **36** |
 | Android Build Tools | **36.1.0** |
@@ -10,18 +10,18 @@
 | CMake | **3.22.1** |
 | Gradle | **8.13** |
 | Android Gradle Plugin | **8.13.2** |
-| JDK untuk Gradle | JDK 21 (Android Studio JBR) |
-| Target compile Java | 17 |
+| JDK for Gradle | JDK 21 (Android Studio JBR) |
+| Java compile target | 17 |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 | ABI | `arm64-v8a`, `x86_64` |
-| Compiler C++ | C++20, flag `-O2 -fexceptions -frtti` |
+| C++ compiler | C++20, flags `-O2 -fexceptions -frtti` |
 
-> **Penting:** gunakan Gradle 8.13. Gradle 9.x tidak kompatibel dengan AGP 8.13.2 dan akan gagal dengan error `InternalProblems ... removed in Gradle 9.6.0`.
+> **Important:** use Gradle 8.13. Gradle 9.x is incompatible with AGP 8.13.2 and fails with `InternalProblems ... removed in Gradle 9.6.0`.
 
-Repo ini tidak menyertakan Gradle Wrapper (`gradlew`). Gunakan Gradle 8.13 yang terpasang di mesin atau CI.
+This repository does not include a Gradle Wrapper (`gradlew`). Use Gradle 8.13 installed on your machine or CI.
 
-## 2. Konfigurasi Project
+## 2. Project Configuration
 
 - `applicationId` / namespace: `com.deepest.app`
 - `versionCode`: 1
@@ -31,25 +31,25 @@ Repo ini tidak menyertakan Gradle Wrapper (`gradlew`). Gunakan Gradle 8.13 yang 
 - `minSdk`: 26
 - `targetSdk`: 35
 - `ndkVersion`: `27.0.12077973`
-- Tidak ada dependency Gradle eksternal; UI memakai `android.*`.
-- Native library: `libdeepest.so` dari `app/src/main/cpp/CMakeLists.txt`.
-- Library yang di-vendor:
-  - `third_party/enet` — ENet dari `https://github.com/northXD`
-  - `third_party/lua54` — Lua 5.4 dari `lua.org`
+- No external Gradle dependencies; the UI uses `android.*`.
+- Native library: `libdeepest.so` from `app/src/main/cpp/CMakeLists.txt`.
+- Vendored libraries:
+  - `third_party/enet` — ENet from `https://github.com/northXD`
+  - `third_party/lua54` — Lua 5.4 from `lua.org`
 
-`gradle.properties` mengunci `org.gradle.java.home` ke Android Studio JBR (JDK 21).
+`gradle.properties` pins `org.gradle.java.home` to Android Studio JBR (JDK 21).
 
-## 3. Build Debug
+## 3. Debug Build
 
 ### Windows PowerShell
 
-Jalankan dari root project `D:\Deepest`:
+Run from the project root `D:\Deepest`:
 
 ```powershell
 & 'C:\Users\HYPE AMD\.gradle\wrapper\dists\gradle-8.13-bin\5xuhj0ry160q40clulazy9h7d\gradle-8.13\bin\gradle.bat' :app:assembleDebug --console=plain
 ```
 
-Jika `gradle` 8.13 ada di `PATH`:
+If `gradle` 8.13 is on your `PATH`:
 
 ```powershell
 gradle :app:assembleDebug --console=plain
@@ -61,87 +61,87 @@ gradle :app:assembleDebug --console=plain
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Build pertama akan mengompilasi native C++ untuk `arm64-v8a` dan `x86_64`; build berikutnya memakai cache di `app/.cxx`.
+The first build compiles native C++ for `arm64-v8a` and `x86_64`; later builds reuse the cache in `app/.cxx`.
 
-## 4. Build Bersih
+## 4. Clean Build
 
-Jika ada error aneh setelah mengubah CMake atau source native:
+If you hit strange errors after changing CMake or native sources:
 
 ```powershell
 & 'C:\Users\HYPE AMD\.gradle\wrapper\dists\gradle-8.13-bin\5xuhj0ry160q40clulazy9h7d\gradle-8.13\bin\gradle.bat' clean :app:assembleDebug --console=plain
 ```
 
-Atau hapus cache native:
+Or remove the native cache:
 
 ```powershell
 Remove-Item -Recurse -Force app\.cxx, app\build\intermediates\cxx -ErrorAction SilentlyContinue
 ```
 
-## 5. Install ke Perangkat
+## 5. Install on a Device
 
-Aktifkan USB debugging, sambungkan perangkat/emulator, lalu:
+Enable USB debugging, connect a device/emulator, then:
 
 ```powershell
 & 'C:\Users\HYPE AMD\AppData\Local\Android\Sdk\platform-tools\adb.exe' install -r 'app\build\outputs\apk\debug\app-debug.apk'
 ```
 
-Cek perangkat:
+Check connected devices:
 
 ```powershell
 adb devices
 ```
 
-APK debug berisi ABI `arm64-v8a` (mayoritas HP modern) dan `x86_64` (emulator). Jika perangkat memakai ABI lain, APK tidak bisa dipasang; tambahkan ABI di `app/build.gradle` lalu rebuild.
+The debug APK contains the `arm64-v8a` ABI (most modern phones) and `x86_64` (emulator). Devices with another ABI cannot install it; add the ABI in `app/build.gradle` and rebuild.
 
-## 6. Logging dan Debug
+## 6. Logging and Debugging
 
-Log native memakai tag `Deepest`:
+Native logs use the `Deepest` tag:
 
 ```powershell
 adb logcat -s Deepest
 ```
 
-Log bot per akun tersedia di aplikasi:
+Per-account bot logs are available in the app:
 
-- Tab **Bots → Logs** — log aktivitas bot.
-- Tab **Bots → Debug** — debug log verbose (tergantung `debugMask`).
-- File mirror snapshot: `<filesDir>/live_snapshot.json` (biasanya `/data/data/com.deepest.app/files/live_snapshot.json`).
+- **Bots → Logs** — bot activity log.
+- **Bots → Debug** — verbose debug log (depends on `debugMask`).
+- Snapshot mirror file: `<filesDir>/live_snapshot.json` (usually `/data/data/com.deepest.app/files/live_snapshot.json`).
 
-Untuk mengambil file dari perangkat debug:
+To read files from a debug build:
 
 ```powershell
 adb shell run-as com.deepest.app cat files/bot.json
 adb shell run-as com.deepest.app cat files/live_snapshot.json
 ```
 
-## 7. Verifikasi
+## 7. Verification
 
-Project ini belum memiliki unit test. Verifikasi perubahan dilakukan dengan:
+This project has no unit tests yet. Verify changes by:
 
-1. `:app:assembleDebug` sukses (Java + native terkompilasi).
-2. Install APK ke perangkat/emulator.
-3. Jalankan aplikasi, cek tidak ada crash saat start.
-4. Uji alur yang berubah (login, packet, automation, Lua, UI).
+1. A successful `:app:assembleDebug` (Java + native compiled).
+2. Installing the APK on a device/emulator.
+3. Launching the app and confirming it does not crash on startup.
+4. Testing the changed flow (login, packets, automation, Lua, UI).
 
-## 8. Menambah File Native
+## 8. Adding Native Files
 
-Setiap file `.cpp`/`.c` baru di `app/src/main/cpp` harus ditambahkan ke daftar source `add_library(deepest SHARED ...)` di `CMakeLists.txt`, atau linker akan gagal menemukan simbol.
+Every new `.cpp`/`.c` file under `app/src/main/cpp` must be added to the `add_library(deepest SHARED ...)` source list in `CMakeLists.txt`, otherwise linking fails with missing symbols.
 
-Setelah mengubah `CMakeLists.txt`, lakukan clean build agar konfigurasi CMake di-regenerate.
+After changing `CMakeLists.txt`, do a clean build so the CMake configuration is regenerated.
 
-## 9. Build Release (Catatan)
+## 9. Release Build (Note)
 
-Project saat ini dikonfigurasi untuk debug. Untuk distribusi release, tambahkan `signingConfigs` dan `buildTypes.release` di `app/build.gradle`; tanpa itu APK release tidak ditandatangani dan tidak bisa dipasang langsung.
+The project is currently configured for debug. For release distribution, add `signingConfigs` and `buildTypes.release` in `app/build.gradle`; otherwise the release APK is unsigned and cannot be installed directly.
 
-## 10. Troubleshooting Build
+## 10. Build Troubleshooting
 
-| Gejala | Penyebab umum | Solusi |
+| Symptom | Likely cause | Solution |
 |---|---|---|
-| `InternalProblems ... Gradle 9.6.0` | Gradle terlalu baru | Pakai Gradle 8.13 |
-| `NDK not found` / `CMake not found` | SDK komponen belum terpasang | Install NDK `27.0.12077973` dan CMake `3.22.1` via SDK Manager |
-| Error `undefined reference` saat link | File `.cpp` baru belum masuk `CMakeLists.txt` | Tambahkan ke `add_library` lalu clean build |
-| `Execution failed for task ':app:compileDebugJavaWithJavac'` | JDK salah | Pastikan `org.gradle.java.home` menunjuk JBR JDK 21 |
-| APK tidak bisa diinstall (`INSTALL_FAILED_NO_MATCHING_ABIS`) | ABI perangkat tidak didukung | Gunakan perangkat `arm64-v8a`/emulator `x86_64`, atau tambah ABI |
-| Native error saat runtime | Protokol game berubah / token tidak valid | Cek `adb logcat -s Deepest`, lalu sesuaikan konstanta di `gt_protocol.hpp` / `gt_login.cpp` |
+| `InternalProblems ... Gradle 9.6.0` | Gradle is too new | Use Gradle 8.13 |
+| `NDK not found` / `CMake not found` | SDK components are not installed | Install NDK `27.0.12077973` and CMake `3.22.1` via SDK Manager |
+| `undefined reference` at link time | New `.cpp` file is not in `CMakeLists.txt` | Add it to `add_library`, then clean build |
+| `Execution failed for task ':app:compileDebugJavaWithJavac'` | Wrong JDK | Make sure `org.gradle.java.home` points to JBR JDK 21 |
+| APK cannot be installed (`INSTALL_FAILED_NO_MATCHING_ABIS`) | Unsupported device ABI | Use an `arm64-v8a` device / `x86_64` emulator, or add the ABI |
+| Native error at runtime | Game protocol changed / invalid token | Check `adb logcat -s Deepest`, then update constants in `gt_protocol.hpp` / `gt_login.cpp` |
 
-Masalah runtime (login, koneksi, Lua): [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+Runtime issues (login, connection, Lua): [TROUBLESHOOTING.md](TROUBLESHOOTING.md)

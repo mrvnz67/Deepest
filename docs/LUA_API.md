@@ -1,213 +1,213 @@
 # Lua API
 
-Deepest menanamkan **Lua 5.4** untuk scripting per bot. Script berjalan di thread Lua terpisah dari bot thread. Semua aksi jaringan dikirim melalui queue ke bot thread; script **tidak boleh** mengakses ENet langsung.
+Deepest embeds **Lua 5.4** for per-bot scripting. A script runs on a Lua thread separate from the bot thread. All network actions are sent through a queue to the bot thread; scripts **must not** access ENet directly.
 
-## 1. Menjalankan Script
+## 1. Running Scripts
 
-- Tab **Executor** di UI, atau `setBotLuaScript` untuk menyimpan script dan `runBotLua` untuk menjalankan.
-- `stopBotLua` menghentikan script.
-- Satu script berjalan per bot; thread tambahan dapat dibuat dengan `runThread`.
-- Library standar Lua 5.4 tersedia (`luaL_openlibs`): `string`, `table`, `math`, `os`, `io`, `coroutine`, dll. Gunakan `io`/`os` dengan hati-hati di Android.
+- Use the **Executor** tab in the UI, or `setBotLuaScript` to save a script and `runBotLua` to run it.
+- `stopBotLua` stops the script.
+- One script runs per bot; additional threads can be created with `runThread`.
+- Standard Lua 5.4 libraries are available (`luaL_openlibs`): `string`, `table`, `math`, `os`, `io`, `coroutine`, etc. Use `io`/`os` carefully on Android.
 
-## 2. Aturan Penting
+## 2. Important Rules
 
-| Aturan | Alasan |
+| Rule | Reason |
 |---|---|
-| Gunakan `log(...)` / `print(...)` untuk output ke log bot | Output terlihat di tab Logs |
-| Gunakan `sleep(ms)` untuk menunggu | `sleep` tetap memompa callback; `ms` dibatasi 10000 |
-| Aksi kirim data lewat `sendText`, `sendPacket`, `sendPacketRaw`, `sendVarlist` | Di-queue ke bot thread |
-| Cek stop otomatis | Hook Lua membatalkan script saat `stopBotLua` |
-| Jangan blokir terlalu lama | Thread Lua milik bot; loop panjang memperlambat event |
+| Use `log(...)` / `print(...)` for output | Output appears in the Logs tab |
+| Use `sleep(ms)` to wait | `sleep` keeps pumping callbacks; `ms` is capped at 10000 |
+| Send data through `sendText`, `sendPacket`, `sendPacketRaw`, `sendVarlist` | Queued to the bot thread |
+| Stop is checked automatically | A Lua hook aborts the script on `stopBotLua` |
+| Avoid long blocking work | The Lua thread belongs to the bot; long loops slow down events |
 
-## 3. Struktur Data
+## 3. Data Structures
 
 ### 3.1 NetAvatar (`getLocal`, `getPlayers`, `getPlayerByNetID`)
 
-| Field | Tipe | Keterangan |
+| Field | Type | Description |
 |---|---|---|
-| `name`, `world`, `country` | string | Identitas pemain |
+| `name`, `world`, `country` | string | Player identity |
 | `netid` / `netId` | integer | Network ID |
 | `userid` / `userID` | integer | User ID |
-| `gems`, `ping` | integer | Gems dan ping |
-| `pos_x`, `pos_y` | number | Posisi dunia (tile unit, float) |
-| `tile_x`, `tile_y` | integer | Posisi tile (floor) |
-| `x`, `y` | number | Alias posisi |
-| `pos` | table `{x, y}` | Posisi tile |
-| `size_x`, `size_y` | number | Ukuran avatar |
-| `facing_left` / `facing` | boolean | Arah hadap |
-| `flags`, `flags2` | integer | Flag avatar |
-| `hair`, `shirt`, `pants`, `feet`, `face`, `hand`, `back`, `mask`, `necklace` | integer | Item kosmetik |
-| `skinColor` | table `{x, y, z, w}` | Warna kulit |
-| `quickSlot` | table `{x, y, z, w}` | **Placeholder** (belum diisi parser) |
+| `gems`, `ping` | integer | Gems and ping |
+| `pos_x`, `pos_y` | number | World position (tile units, float) |
+| `tile_x`, `tile_y` | integer | Tile position (floor) |
+| `x`, `y` | number | Position aliases |
+| `pos` | table `{x, y}` | Tile position |
+| `size_x`, `size_y` | number | Avatar size |
+| `facing_left` / `facing` | boolean | Facing direction |
+| `flags`, `flags2` | integer | Avatar flags |
+| `hair`, `shirt`, `pants`, `feet`, `face`, `hand`, `back`, `mask`, `necklace` | integer | Cosmetic item IDs |
+| `skinColor` | table `{x, y, z, w}` | Skin color |
+| `quickSlot` | table `{x, y, z, w}` | **Placeholder** (not populated by parser yet) |
 | `backpackSlot`, `selectedItem` | integer | **Placeholder** |
 | `punchId`, `gemsCollected` | integer | **Placeholder** |
 
-`getLocal()` mengembalikan avatar bot sendiri (nama, gems, ping, posisi); `getPlayers()` mengembalikan array semua pemain yang diketahui; `getPlayerByNetID(netid)` mengembalikan satu pemain atau `nil`.
+`getLocal()` returns the bot's own avatar (name, gems, ping, position); `getPlayers()` returns an array of all known players; `getPlayerByNetID(netid)` returns one player or `nil`.
 
-### 3.2 Tile (`getTile`, `getTiles`, `checkTile`)
+### 3.2 Tiles (`getTile`, `getTiles`, `checkTile`)
 
-| Field | Tipe | Keterangan |
+| Field | Type | Description |
 |---|---|---|
-| `fg` / `foreground` / `item` | integer | Item ID foreground |
-| `bg` / `background` | integer | Item ID background |
-| `x`, `y`, `pos_x`, `pos_y` | integer | Koordinat tile |
-| `pos` | table `{x, y}` | Koordinat tile |
-| `flags` | integer | Bit flag tile |
-| `water`, `fire`, `ready` | boolean | Status dari flag (`ready` = bit `0x40`) |
-| `isCollideable`, `collisionType` | boolean, integer | Dari `ItemDb` |
-| `getFlags()` | function | Mengembalikan tabel flag tile |
+| `fg` / `foreground` / `item` | integer | Foreground item ID |
+| `bg` / `background` | integer | Background item ID |
+| `x`, `y`, `pos_x`, `pos_y` | integer | Tile coordinates |
+| `pos` | table `{x, y}` | Tile coordinates |
+| `flags` | integer | Tile bit flags |
+| `water`, `fire`, `ready` | boolean | Flags (`ready` = bit `0x40`) |
+| `isCollideable`, `collisionType` | boolean, integer | From `ItemDb` |
+| `getFlags()` | function | Returns a table of tile flags |
 
-`getTile(x, y)` mengembalikan tabel tile; `getTile()` tanpa argumen mengembalikan array ID foreground seluruh world. `getTiles()` mengembalikan semua tile non-kosong. `checkTile(x, y)` mengembalikan `nil` jika di luar world; jika valid berisi field di atas ditambah `foreground`, `background`, `parent`, `flag`, `flags`, `label` (string kosong), dan `getFlags()`.
+`getTile(x, y)` returns a tile table; `getTile()` with no arguments returns an array of foreground IDs for the whole world. `getTiles()` returns all non-empty tiles. `checkTile(x, y)` returns `nil` if out of bounds; otherwise it contains the fields above plus `foreground`, `background`, `parent`, `flag`, `flags`, `label` (empty string), and `getFlags()`.
 
 ### 3.3 Tile Extra (`getExtraTile`, `tileLabel`)
 
-`getExtraTile(x, y)` mengembalikan tabel:
+`getExtraTile(x, y)` returns a table:
 
-| Field | Keterangan |
+| Field | Description |
 |---|---|
-| `x`, `y`, `valid` | Koordinat dan status valid |
-| `type` | Jenis extra (Door, Sign, Lock, Seed, dll) |
-| `flags`, `ready` | Flag dan status siap |
-| `progress`, `growth` | Progres pertumbuhan (seed) |
-| `owner`, `volume`, `lastUpdate`, `fruitCount` | Metadata extra |
-| `label` | Teks pada Sign/Door/Lock |
-| `adminList` | Map admin untuk Lock |
-| `padding1` | Data tambahan |
+| `x`, `y`, `valid` | Coordinates and validity |
+| `type` | Extra type (Door, Sign, Lock, Seed, etc.) |
+| `flags`, `ready` | Flags and ready state |
+| `progress`, `growth` | Growth progress (seed) |
+| `owner`, `volume`, `lastUpdate`, `fruitCount` | Extra metadata |
+| `label` | Text on Sign/Door/Lock |
+| `adminList` | Admin map for Lock |
+| `padding1` | Additional data |
 
-`tileLabel(x, y)` mengembalikan string label tile.
+`tileLabel(x, y)` returns the tile label string.
 
 ### 3.4 Inventory (`getInventory`, `getItemCount`)
 
-`getInventory()` mengembalikan array item:
+`getInventory()` returns an array of items:
 
 ```lua
 { id = 123, count = 5, amount = 5, slot = 0 }
 ```
 
-`getItemCount(id)` mengembalikan jumlah item.
+`getItemCount(id)` returns the item count.
 
-### 3.5 Object / Drop (`getObjects`, `getWorldObject`)
+### 3.5 Objects / Drops (`getObjects`, `getWorldObject`)
 
-`getObjects()` mengembalikan array drop:
+`getObjects()` returns an array of drops:
 
 ```lua
 { id = 123, oid = 456, pos_x = 10, pos_y = 5, count = 1, amount = 1, flags = 0, pos = {x=10, y=5} }
 ```
 
-`getWorldObject` mengembalikan `oid`, `id`, `amount`, `flags`, `pos`.
+`getWorldObject` returns `oid`, `id`, `amount`, `flags`, and `pos`.
 
 ### 3.6 NPC (`getNpc`)
 
-`getNpc()` mengembalikan array NPC dengan field: `id`, `type`, `lastUpdate`, `velocity`, `currentX`, `currentY`, `targetX`, `targetY`.
+`getNpc()` returns an array of NPCs with fields: `id`, `type`, `lastUpdate`, `velocity`, `currentX`, `currentY`, `targetX`, `targetY`.
 
-> Catatan: packet NPC belum di-handle lengkap, jadi tabel ini bisa kosong. `getNPCList` tidak tersedia; `getGhost`/`GetGhost` mengembalikan tabel kosong (stub).
+> Note: NPC packets are not fully handled yet, so this table may be empty. `getNPCList` is not available; `getGhost`/`GetGhost` return empty tables (stubs).
 
 ### 3.7 Item Info
 
-| Fungsi | Hasil |
+| Function | Result |
 |---|---|
-| `getItemByID(id)` | Tabel info lengkap item (lihat di bawah) atau `nil` |
-| `getItemByName(name)` | ID item pertama yang cocok |
-| `itemName(id)` | Nama item |
-| `itemId(name)` | ID item |
-| `itemSearch(query)` | Hasil pencarian item |
-| `getItemInfo(id)` | Info ringkas: `id`, `name`, `description`, `item_type`, `type`, `growth`, `growTime`, `rarity`, `size`, `maxAmount`, `collisionType`, `collisionName`, `material`, `visualEffect`, `texture`, `texture_2` (placeholder), `flags`, `texturePos{x,y}`, `clothType`, `blockType`, `actionType`, `hitSoundType` (placeholder `0`) |
-| `isSolid(id)` | Boolean apakah item solid |
+| `getItemByID(id)` | Full item info table (see below) or `nil` |
+| `getItemByName(name)` | ID of the first matching item |
+| `itemName(id)` | Item name |
+| `itemId(name)` | Item ID |
+| `itemSearch(query)` | Item search results |
+| `getItemInfo(id)` | Summary: `id`, `name`, `description`, `item_type`, `type`, `growth`, `growTime`, `rarity`, `size`, `maxAmount`, `collisionType`, `collisionName`, `material`, `visualEffect`, `texture`, `texture_2` (placeholder), `flags`, `texturePos{x,y}`, `clothType`, `blockType`, `actionType`, `hitSoundType` (placeholder `0`) |
+| `isSolid(id)` | Boolean whether the item is solid |
 
-`getItemByID` juga menyertakan field seperti `typeName`, `materialName`, `textureHash`, `cookingTime`, `coordX`, `coordY`, `textureType`, `stripey`, `health`, `resetTime`, `clothingType`, `clothingName`, `extraFile`, `animationTime`, `ingredient`, `fxFlag`, `consumable`, `clothes`, `foreground`, `growth`.
+`getItemByID` also includes fields such as `typeName`, `materialName`, `textureHash`, `cookingTime`, `coordX`, `coordY`, `textureType`, `stripey`, `health`, `resetTime`, `clothingType`, `clothingName`, `extraFile`, `animationTime`, `ingredient`, `fxFlag`, `consumable`, `clothes`, `foreground`, and `growth`.
 
-## 4. Daftar Fungsi
+## 4. Function Reference
 
-Nama fungsi tersedia dalam camelCase dan PascalCase (contoh `getTile` / `GetTile`). Daftar berikut memakai nama utama.
+Functions are available in camelCase and PascalCase (for example `getTile` / `GetTile`). The list below uses the primary names.
 
-### 4.1 Log & UI
+### 4.1 Logging and UI
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `print`, `printT` / `Log`, `log`, `doLog`, `logToConsole`, `botLog` | Tulis ke log bot |
-| `toast`, `doToast` | Toast (dicatat ke log bot) |
-| `MessageBox(title, content)` / `messageBox` | Tampilkan pesan (dicatat ke log bot) |
-| `getCachePath()` | Path cache aplikasi |
+| `print`, `printT` / `Log`, `log`, `doLog`, `logToConsole`, `botLog` | Write to the bot log |
+| `toast`, `doToast` | Toast (logged to the bot log) |
+| `MessageBox(title, content)` / `messageBox` | Show a message (logged to the bot log) |
+| `getCachePath()` | App cache path |
 
-### 4.2 Networking & Aksi
+### 4.2 Networking and Actions
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `sendText(text)` / `sendPacket(text)` | Kirim text packet (di-queue) |
-| `sendPacketRaw(table)` | Kirim `GameUpdatePacket` mentah |
-| `sendVariant(table)` / `sendVarlist` | Kirim VariantList |
-| `say(text)` | Kirim chat |
-| `warpTo(world)` / `botWarp` | Warp ke world |
-| `dropItem(id, count)` | Buang item |
-| `trashItem(id, count)` | Hapus item |
+| `sendText(text)` / `sendPacket(text)` | Send a text packet (queued) |
+| `sendPacketRaw(table)` | Send a raw `GameUpdatePacket` |
+| `sendVariant(table)` / `sendVarlist` | Send a VariantList |
+| `say(text)` | Send chat |
+| `warpTo(world)` / `botWarp` | Warp to a world |
+| `dropItem(id, count)` | Drop an item |
+| `trashItem(id, count)` | Trash an item |
 | `respawn()` | Respawn |
-| `requestCollect(oid)` | Minta collect object |
-| `requestTileChange(x, y, item)` / `TileChangeRequest` | Kirim TileChangeRequest |
-| `entranceCheck()` | Cek entrance |
-| `acceptAccess()` | Terima akses (pending dialog) |
+| `requestCollect(oid)` | Request object collection |
+| `requestTileChange(x, y, item)` / `TileChangeRequest` | Send TileChangeRequest |
+| `entranceCheck()` | Check entrance |
+| `acceptAccess()` | Accept access (pending dialog) |
 
-### 4.3 Posisi & Kamera
+### 4.3 Position and Camera
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `getPos()` | Dua nilai: posisi X, Y (tile unit) |
-| `getScreenSize()` | Ukuran layar |
-| `getCamera()` / `setCamera(...)` | Ambil / atur kamera |
-| `worldToScreen(x, y)` | Konversi posisi world ke layar |
-| `getTouchAtWorldPos`, `getTouchAtScreenPos` | Ambil touch pada posisi |
+| `getPos()` | Two values: position X, Y (tile units) |
+| `getScreenSize()` | Screen size |
+| `getCamera()` / `setCamera(...)` | Get / set camera |
+| `worldToScreen(x, y)` | Convert world position to screen |
+| `getTouchAtWorldPos`, `getTouchAtScreenPos` | Get touch at a position |
 
-### 4.4 World & Tile
+### 4.4 World and Tiles
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `getWorld()` | Info world |
-| `getTile`, `getTiles`, `checkTile` | Lihat data tile |
-| `getExtraTile`, `tileLabel` | Lihat tile extra & label |
-| `setTile(x, y, id)` | Ubah tile lokal (sisi klien) |
-| `scanWorld()` | Scan world |
-| `findItem(id)` | Cari item di world |
-| `arrowToItem(oid)` | Arahkan panah ke object |
-| `exportWorld()` | Export data world |
-| `isSolid(id)` | Cek solid item |
+| `getWorld()` | World info |
+| `getTile`, `getTiles`, `checkTile` | Read tile data |
+| `getExtraTile`, `tileLabel` | Read tile extras and labels |
+| `setTile(x, y, id)` | Change a tile locally (client side) |
+| `scanWorld()` | Scan the world |
+| `findItem(id)` | Find an item in the world |
+| `arrowToItem(oid)` | Point the arrow at an object |
+| `exportWorld()` | Export world data |
+| `isSolid(id)` | Check whether an item is solid |
 
-### 4.5 Pemain, Object, NPC, Inventory
+### 4.5 Players, Objects, NPCs, Inventory
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `getPlayerlist` / `getPlayers` / `GetPlayers` | Semua pemain |
-| `getPlayerByNetID(netid)` | Pemain berdasarkan net ID |
-| `getPlayerNameByNetId(netid)` | Nama pemain berdasarkan net ID |
-| `getObjects` / `GetObjects` | Semua drop |
-| `getWorldObject` | Drop (format ringkas) |
-| `getNpc` | Daftar NPC |
+| `getPlayerlist` / `getPlayers` / `GetPlayers` | All players |
+| `getPlayerByNetID(netid)` | Player by net ID |
+| `getPlayerNameByNetId(netid)` | Player name by net ID |
+| `getObjects` / `GetObjects` | All drops |
+| `getWorldObject` | Drops (compact format) |
+| `getNpc` | NPC list |
 | `getInventory` | Inventory |
-| `getItemCount(id)` | Jumlah item |
-| `getAccesslist` | Tabel kosong (stub) |
-| `getGhost` / `GetGhost` | Tabel kosong (stub) |
-| `getPing` | Ping bot |
-| `getBotCount` | Jumlah bot |
-| `getBotInfo` / `getInfo` | Info bot |
+| `getItemCount(id)` | Item count |
+| `getAccesslist` | Empty table (stub) |
+| `getGhost` / `GetGhost` | Empty table (stub) |
+| `getPing` | Bot ping |
+| `getBotCount` | Number of bots |
+| `getBotInfo` / `getInfo` | Bot info |
 
 ### 4.6 Pathfinding
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `PathFind(x, y)` / `pathFind` / `FindPath` / `findPath` | Cari path ke tile target dan minta bot bergerak; mengembalikan array `{x, y}` |
-| `CheckPath(x, y)` / `checkPath` | Cek apakah path ke target ada (boolean) |
+| `PathFind(x, y)` / `pathFind` / `FindPath` / `findPath` | Find a path to the target tile and request bot movement; returns an array of `{x, y}` |
+| `CheckPath(x, y)` / `checkPath` | Check whether a path to the target exists (boolean) |
 
-### 4.7 Callback & Hook
+### 4.7 Callbacks and Hooks
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `AddCallback(name, event, fn)` / `addCallback` | Daftarkan callback bernama untuk event |
-| `AddHook(event, name, fn)` / `addHook` | Daftarkan hook; `name` opsional (default = event) |
-| `RemoveCallback(name)` / `RemoveHook` / `removeHook` | Hapus callback berdasarkan nama |
-| `RemoveCallbacks()` / `removeCallbacks` | Hapus semua callback |
-| `onPacket(fn)` / `ChangeHook` | Hook packet (legacy) |
+| `AddCallback(name, event, fn)` / `addCallback` | Register a named callback for an event |
+| `AddHook(event, name, fn)` / `addHook` | Register a hook; `name` is optional (defaults to the event) |
+| `RemoveCallback(name)` / `RemoveHook` / `removeHook` | Remove a callback by name |
+| `RemoveCallbacks()` / `removeCallbacks` | Remove all callbacks |
+| `onPacket(fn)` / `ChangeHook` | Packet hook (legacy) |
 
-Event yang dikenali: `OnPacket` / `OnTextPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`.
+Recognized events: `OnPacket` / `OnTextPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`.
 
-Contoh:
+Example:
 
 ```lua
 addHook("OnJoinWorld", "join", function(world)
@@ -221,75 +221,75 @@ addCallback("chat", "OnPacket", function(pkt)
 end)
 
 addHook("OnUpdate", "tick", function()
-    -- dipanggil berkala
+    -- called periodically
 end)
 ```
 
-### 4.8 Thread
+### 4.8 Threads
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `runThread(fn)` / `RunThread` | Jalankan fungsi di thread Lua baru; mengembalikan ID |
-| `killThread(id)` | Hentikan thread |
-| `killAllThreads()` / `killAllThread` | Hentikan semua thread |
-| `getThreadsID()` | Daftar ID thread aktif |
+| `runThread(fn)` / `RunThread` | Run a function on a new Lua thread; returns an ID |
+| `killThread(id)` | Stop a thread |
+| `killAllThreads()` / `killAllThread` | Stop all threads |
+| `getThreadsID()` | Active thread IDs |
 
-Contoh:
+Example:
 
 ```lua
 runThread(function()
     while true do
-        log("thread jalan")
+        log("thread running")
         sleep(1000)
     end
 end)
 ```
 
-### 4.9 HTTP, Webhook, Proxy
+### 4.9 HTTP, Webhooks, Proxy
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `makeRequest(url, method?, body?)` | HTTP request; mengembalikan `{status, body}` atau `nil` jika gagal |
-| `sendWebhook(url, content)` | POST JSON `{"content": ...}`; boolean sukses |
-| `SendWebhook(url, rawJson)` | POST body mentah; boolean sukses |
-| `setProxy(proxy)` | Atur proxy HTTP global (string; `nil`/kosong untuk menghapus) |
-| `getProxy()` | Ambil proxy global atau `nil` |
+| `makeRequest(url, method?, body?)` | HTTP request; returns `{status, body}` or `nil` on failure |
+| `sendWebhook(url, content)` | POST JSON `{"content": ...}`; boolean success |
+| `SendWebhook(url, rawJson)` | POST a raw body; boolean success |
+| `setProxy(proxy)` | Set the global HTTP proxy (string; `nil`/empty clears it) |
+| `getProxy()` | Get the global proxy or `nil` |
 
-Contoh:
+Example:
 
 ```lua
 local res = makeRequest("https://example.com/api", "GET")
 if res then log("status=" .. res.status) end
 
-sendWebhook("https://discord.com/api/webhooks/xxx/yyy", "Halo dari Deepest!")
+sendWebhook("https://discord.com/api/webhooks/xxx/yyy", "Hello from Deepest!")
 ```
 
-### 4.10 Identitas Perangkat
+### 4.10 Device Identity
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `getMac`, `setMac`, `randomMac` | MAC address identitas |
+| `getMac`, `setMac`, `randomMac` | Identity MAC address |
 | `getGid`, `setGid`, `randomGid` | GID |
 | `getRid`, `setRid`, `randomRid` | RID |
 
-### 4.11 Utilitas
+### 4.11 Utilities
 
-| Fungsi | Keterangan |
+| Function | Description |
 |---|---|
-| `sleep(ms)` | Tidur sambil memompa callback (maks 10000 ms) |
-| `hash32(str)` / `hash64(str)` | Hash string |
-| `getCurrentTimeInternal()` | Waktu internal |
-| `toggleCheat(name, on?)` | Toggle cheat internal |
-| `getCheat(name)` | Status cheat |
-| `cantTakeGems(on)` | Set flag anti-take gems |
-| `cantTakeItem(on)` | Set flag anti-take item |
-| `EditToggle(...)` | Toggle edit internal |
+| `sleep(ms)` | Sleep while pumping callbacks (max 10000 ms) |
+| `hash32(str)` / `hash64(str)` | Hash a string |
+| `getCurrentTimeInternal()` | Internal time |
+| `toggleCheat(name, on?)` | Toggle an internal cheat |
+| `getCheat(name)` | Cheat state |
+| `cantTakeGems(on)` | Set the anti-take gems flag |
+| `cantTakeItem(on)` | Set the anti-take item flag |
+| `EditToggle(...)` | Toggle internal edit mode |
 
-Stub yang mengembalikan `nil`: `getDiscordID`, `getSignal`.
+Stubs that return `nil`: `getDiscordID`, `getSignal`.
 
-## 5. Contoh Script
+## 5. Example Scripts
 
-### 5.1 Info Bot
+### 5.1 Bot Info
 
 ```lua
 local me = getLocal()
@@ -298,19 +298,19 @@ log(string.format("Bot=%s world=%s tile=(%d,%d) gems=%d ping=%d",
     tostring(me.name), tostring(me.world), me.tile_x, me.tile_y, me.gems, me.ping))
 ```
 
-### 5.2 Cari Tile dan Jalan ke Sana
+### 5.2 Find a Tile and Walk There
 
 ```lua
 for _, t in pairs(getTiles()) do
     if t.fg == 1234 then
-        log(string.format("Ketemu di %d,%d", t.x, t.y))
+        log(string.format("Found at %d,%d", t.x, t.y))
         pathFind(t.x, t.y)
         break
     end
 end
 ```
 
-### 5.3 Auto Collect Object Terdekat
+### 5.3 Auto Collect the Nearest Object
 
 ```lua
 addHook("OnUpdate", "collector", function()
@@ -325,22 +325,22 @@ addHook("OnUpdate", "collector", function()
 end)
 ```
 
-### 5.4 Loop dengan Stop Aman
+### 5.4 Loop with Safe Stop
 
 ```lua
 runThread(function()
     while true do
         log("tick")
-        sleep(2000)  -- otomatis berhenti saat stopBotLua
+        sleep(2000)  -- stops automatically on stopBotLua
     end
 end)
 ```
 
-## 6. Catatan Kompatibilitas
+## 6. Compatibility Notes
 
-- Nama global dan alias tidak boleh dihapus/di-rename; script pengguna lama bergantung padanya.
-- Callback disimpan di registry Lua (`DeepInternalCallbacks`) dan dipompa oleh bot thread/Lua thread.
-- `sendRaw`/`sendPacketRaw` menerima tabel field `GameUpdatePacket` (lihat `BotLuaParseGamePacketTable` di `bot_engine.cpp`).
-- Thread Lua tambahan memakai state Lua baru dan `RegisterBotLua`, dengan hook stop sendiri.
+- Global names and aliases must not be removed or renamed; existing user scripts depend on them.
+- Callbacks are stored in the Lua registry (`DeepInternalCallbacks`) and pumped by the bot thread / Lua thread.
+- `sendPacketRaw` accepts a `GameUpdatePacket` field table (see `BotLuaParseGamePacketTable` in `bot_engine.cpp`).
+- Additional Lua threads use a new Lua state and `RegisterBotLua`, with their own stop hook.
 
-Lihat implementasi lengkap: `RegisterBotLua` di `app/src/main/cpp/bot_engine.cpp`.
+See the full implementation: `RegisterBotLua` in `app/src/main/cpp/bot_engine.cpp`.

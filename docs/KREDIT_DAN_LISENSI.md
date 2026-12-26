@@ -1,67 +1,73 @@
-# Kredit, Atribusi & Lisensi
+# Credits, Attribution & Licenses
 
-Deepest berdiri di atas library dan referensi komunitas. Dokumen ini mencatat sumber dan atribusinya secara transparan.
+Deepest builds on community libraries and references. This document records sources and attribution transparently.
 
-## 1. Library Pihak Ketiga
+## 1. Third-Party Libraries
 
 ### ENet
 
-- **Sumber:** [github.com/northXD](https://github.com/northXD)
-- **Lokasi di project:** `app/src/main/cpp/third_party/enet`
-- **Keterangan:** Library networking UDP untuk koneksi game. Versi ini di-vendor dan disertai file terkait SOCKS5 (`nxrth_socks5.h`, `nxrth_socks5_stub.c`).
-- **Lisensi:** ENet dirilis di bawah lisensi MIT. Pertahankan header/lisensi asli pada file sumber.
+- **Source:** [github.com/northXD](https://github.com/northXD)
+- **Project location:** `app/src/main/cpp/third_party/enet`
+- **Notes:** UDP networking library for game connections. This copy is vendored and includes related SOCKS5 files (`nxrth_socks5.h`, `nxrth_socks5_stub.c`).
+- **License:** ENet is released under the MIT License. Keep the original headers/licenses in the source files.
 
 ### Lua 5.4
 
-- **Sumber:** [lua.org](https://www.lua.org/)
-- **Lokasi di project:** `app/src/main/cpp/third_party/lua54`
-- **Keterangan:** Embedded scripting engine untuk Lua executor.
-- **Lisensi:** MIT (lihat `third_party/lua54/README`).
+- **Source:** [lua.org](https://www.lua.org/)
+- **Project location:** `app/src/main/cpp/third_party/lua54`
+- **Notes:** Embedded scripting engine for the Lua executor.
+- **License:** MIT (see `third_party/lua54/README`).
 
 ### Android SDK, NDK, CMake
 
-- **Sumber:** Google (Android SDK/NDK), Kitware (CMake)
-- **Keterangan:** Toolchain build native dan aplikasi Android.
-- **Lisensi:** mengikuti lisensi masing-masing komponen.
+- **Source:** Google (Android SDK/NDK), Kitware (CMake)
+- **Notes:** Native and Android application build toolchain.
+- **License:** follows each component's own license.
 
 ### Gradle & Android Gradle Plugin
 
-- **Sumber:** Gradle, Google
-- **Keterangan:** Build system dan plugin Android.
-- **Lisensi:** Apache License 2.0.
+- **Source:** Gradle, Google
+- **Notes:** Build system and Android plugin.
+- **License:** Apache License 2.0.
 
-## 2. Referensi Komunitas
+## 2. Community References
 
-Referensi berikut dipakai untuk membandingkan perilaku protokol, struktur data, dan API Lua komunitas. Bukan bagian dari source code Deepest dan tidak didistribusikan ulang di repo ini.
+The following references were used to compare community protocol behavior, data structures, and Lua APIs. They are not part of Deepest's source code and are not redistributed in this repository.
 
-| Referensi | Kegunaan |
+| Reference | Purpose |
 |---|---|
-| **Growlauncher API Documentation** (IniEyyy / PowerKuy) | Pembanding nama fungsi, alias, dan struktur tabel Lua |
-| **PowerKuy / Growpai `LuaDocs.md`** | Pembanding perilaku API Lua |
-| **GENTA docs** | Pembanding API komunitas |
-| **nxrth** | Referensi protokol dan ENet (sumber ENet yang di-vendor) |
-| **DeepInternal** | Referensi kompatibilitas API dan nama-nama callback/registry |
-| **osgt** dan dokumentasi komunitas lain | Referensi tambahan protokol/format data |
+| **Growlauncher API Documentation** (IniEyyy / PowerKuy) | Comparison for Lua function names, aliases, and table structures |
+| **PowerKuy / Growpai `LuaDocs.md`** | Comparison for Lua API behavior |
+| **GENTA docs** | Comparison for community APIs |
+| **nxrth** | Protocol and ENet reference (source of the vendored ENet) |
+| **DeepInternal** | Compatibility reference for API names and callback/registry names |
+| **osgt** and other community documentation | Additional protocol/data format references |
 
-## 3. Aset Game
+## 3. Game Assets
 
-- **`app/src/main/assets/items.dat`** — database item game untuk `ItemDb`. Hak atas data dan aset game tetap milik pemiliknya masing-masing.
+- **`app/src/main/assets/items.dat`** — in-game item database for `ItemDb`. Rights to game data and assets remain with their respective owners.
 
-## 4. Kontribusi Project
+## 4. Project Contributions
 
-- **UI, engine C++20, JNI bridge, automation, Lua executor, dokumentasi:** tim Deepest / kontributor project.
-- **Deepest** tidak berafiliasi dengan Growtopia, Ubisoft, atau pemilik merek terkait.
+- **UI, C++20 engine, JNI bridge, automation, Lua executor, documentation:** Deepest team / project contributors.
+- **Deepest** is not affiliated with Growtopia, Ubisoft, or the owners of any related trademarks.
 
-## 5. Lisensi Project
+## 5. Project License
 
-Belum ada file `LICENSE` khusus di repo ini. Sebelum mendistribusikan ulang, pemilik project sebaiknya menambahkan lisensi yang diinginkan dan memastikan semua komponen pihak ketiga tetap mematuhi lisensinya masing-masing.
+Deepest is released under the **MIT License**. See the root [`LICENSE`](../LICENSE) file for the full text.
 
-## 6. Checklist Atribusi
+Vendored third-party components keep their own licenses:
 
-- [x] ENet disebut sebagai sumber dari `github.com/northXD` beserta lokasi vendornya.
-- [x] Lua 5.4 disebut sebagai library embedded dari `lua.org`.
-- [x] Toolchain Android SDK/NDK/CMake dan Gradle/AGP disebut.
-- [x] Referensi komunitas disebut sebagai pembanding, bukan salinan kode.
-- [x] Aset `items.dat` disebut.
+- ENet — MIT
+- Lua 5.4 — MIT
 
-Jika menambah library baru, tambahkan entri di tabel atas, sertakan lisensi asli di `third_party/`, dan perbarui dokumen ini serta bagian kredit di `README.md`.
+## 6. Attribution Checklist
+
+- [x] ENet is credited to `github.com/northXD` with its vendored location.
+- [x] Lua 5.4 is credited as an embedded library from `lua.org`.
+- [x] Android SDK/NDK/CMake and Gradle/AGP are credited.
+- [x] Community references are credited as comparisons, not copied code.
+- [x] The `items.dat` asset is credited.
+- [x] The project license (`LICENSE`) is included.
+
+If you add a new library, add an entry to the table above, include the original license under `third_party/`, and update this document and the credits section in `README.md`.

@@ -1,17 +1,17 @@
-# Protokol & Catatan Kompatibilitas
+# Protocol & Compatibility Notes
 
-Dokumen ini merangkum wire protocol, alur login, parsing world, dan keputusan kompatibilitas yang dipakai engine Deepest.
+This document summarizes the wire protocol, login flow, world parsing, and the compatibility decisions used by the Deepest engine.
 
-## 1. Konstanta Protokol
+## 1. Protocol Constants
 
-Sumber: `app/src/main/cpp/gt_protocol.hpp`.
+Source: `app/src/main/cpp/gt_protocol.hpp`.
 
-| Konstanta | Nilai |
+| Constant | Value |
 |---|---|
 | `kGameVersion` | `"5.63"` |
 | `kProtocol` | `229` |
 | `kFHash` | `-716928004` |
-| `kGamePacketSize` | `56` byte |
+| `kGamePacketSize` | `56` bytes |
 | `kFlagExtended` | `0x00000008` |
 | `kMsgServerHello` | `1` |
 | `kMsgText` | `2` |
@@ -20,40 +20,40 @@ Sumber: `app/src/main/cpp/gt_protocol.hpp`.
 | `kMsgTrack` | `6` |
 | `kMsgClientLogRequest` | `7` |
 
-Konstanta ini dapat berubah saat game update. Jika login/koneksi gagal setelah update, periksa nilai di atas dan alur di `gt_login.cpp` / `gt_protocol.cpp`.
+These constants can change with a game update. If login or connection fails after an update, check the values above and the flow in `gt_login.cpp` / `gt_protocol.cpp`.
 
-## 2. Identitas Default
+## 2. Default Identity
 
-`gt_protocol.hpp` mendefinisikan identitas perangkat default:
+`gt_protocol.hpp` defines default device identity values:
 
 - `kDefaultRid`, `kDefaultMac`, `kDefaultWk`, `kDefaultHash`, `kDefaultHash2`
 - `kDefaultFz`, `kDefaultZf`, `kDefaultPlatformId`, `kDefaultCountry`
 
-Bot mode Custom dapat memakai identitas sendiri dengan format:
+Custom-mode bots can use their own identity in this format:
 
 ```text
 email|MAC|RID|WK|hash|platform|LToken
 ```
 
-Mode GrowID memakai username/password; mode Google memakai token/token record.
+GrowID mode uses username/password; Google mode uses a token/token record.
 
-## 3. ENet dan Framing Pesan
+## 3. ENet and Message Framing
 
-- Transport: UDP via ENet (`third_party/enet`, sumber `github.com/northXD`).
-- Setelah handshake ENet, pertukaran dimulai dengan `ServerHello`.
-- `Text` dan `GameMessage` membawa payload string; `GameUpdate` membawa `GameUpdatePacket`.
-- `GameUpdatePacket` 56 byte, field utama: `packetType`, `objectType`, `jumpCount`, `animationType`, `netId`, `targetNetId`, `flags`, `floatVariable`, `value`, vektor float, `intX`, `intY`, `extraData`.
-- Jika flag `kFlagExtended` aktif, `extraData` menyusul setelah header 56 byte.
-- `MakeTextPacket`, `MakeGameMessagePacket`, `MakeGamePacket` membangun payload keluar.
-- `IncomingPacket::Parse` mem-parse payload masuk.
+- Transport: UDP via ENet (`third_party/enet`, source `github.com/northXD`).
+- After the ENet handshake, the exchange starts with `ServerHello`.
+- `Text` and `GameMessage` carry string payloads; `GameUpdate` carries a `GameUpdatePacket`.
+- `GameUpdatePacket` is 56 bytes. Main fields: `packetType`, `objectType`, `jumpCount`, `animationType`, `netId`, `targetNetId`, `flags`, `floatVariable`, `value`, float vectors, `intX`, `intY`, `extraData`.
+- When the `kFlagExtended` flag is set, `extraData` follows the 56-byte header.
+- `MakeTextPacket`, `MakeGameMessagePacket`, and `MakeGamePacket` build outgoing payloads.
+- `IncomingPacket::Parse` parses incoming payloads.
 
-`GameUpdatePacket` di C++ memakai nama field camelCase, misalnya `floatVariable`, `intX`, `intY`, `extraData`.
+The C++ `GameUpdatePacket` uses camelCase field names such as `floatVariable`, `intX`, `intY`, and `extraData`.
 
-## 4. Tipe Game Packet
+## 4. Game Packet Types
 
-`GamePacketType` memakai nama PascalCase (bukan konstanta `PACKET_*`):
+`GamePacketType` uses PascalCase names (not `PACKET_*` constants):
 
-| Nilai | Nama |
+| Value | Name |
 |---|---|
 | `0x00` | `State` |
 | `0x01` | `CallFunction` |
@@ -103,123 +103,123 @@ Mode GrowID memakai username/password; mode Google memakai token/token record.
 | `0x2D` | `SetExtraMods` |
 | `0x2E` | `OnStepOnTileMod` |
 
-`ENetPacketFlags`, `VariantList`, dan `Variant` tersedia di `gt_protocol.*`.
+`ENetPacketFlags`, `VariantList`, and `Variant` are available in `gt_protocol.*`.
 
-## 5. Alur Login dan Koneksi
+## 5. Login and Connection Flow
 
 ```text
 Bot thread
-  -> FetchServerData()          # daftar server
-  -> ParseTokenInput()          # token Google / GrowID / custom identity
-  -> LoginAndFetchToken()       # login + token sesi
+  -> FetchServerData()          # server list
+  -> ParseTokenInput()          # Google token / GrowID / custom identity
+  -> LoginAndFetchToken()       # login + session token
   -> RunConnectedChain()
-       -> koneksi ENet
+       -> ENet connection
        -> ServerHello
        -> gateway / redirect packet
-       -> ulangi redirect hingga maksimal 6 leg
+       -> repeat redirects up to 6 legs
        -> SendJoinRequest(targetWorld)
        -> packet loop + automation
 ```
 
-- `BuildGatewayPacket` dan `BuildRedirectPacket` ada di `gt_login.cpp`.
-- Redirect chain dibatasi **6 leg**.
-- Auto-reconnect aktif secara default (`autoReconnect = true`), kecuali bot dihentikan, login ditolak, `autoDisconnect`, atau auto-reconnect dimatikan.
-- Setelah masuk world, bot mengirim ping reply untuk `PingRequest` dan memperbarui state.
+- `BuildGatewayPacket` and `BuildRedirectPacket` live in `gt_login.cpp`.
+- The redirect chain is capped at **6 legs**.
+- Auto-reconnect is enabled by default (`autoReconnect = true`), except when the bot is stopped, login is rejected, `autoDisconnect` triggers, or auto-reconnect is disabled.
+- Once in a world, the bot sends ping replies for `PingRequest` and updates its state.
 
-## 6. Parsing World
+## 6. World Parsing
 
-### Map Awal
+### Initial Map
 
 `SendMapData` → `ParseMapData`:
 
 - `tiles` (foreground), `tileBg` (background)
 - `worldWidth`, `worldHeight`, `worldVersion`
-- tile extra (`tileExtras`)
+- tile extras (`tileExtras`)
 
-### Update Tile
+### Tile Updates
 
-Handler untuk `SendTileUpdateData`, `SendTileUpdateDataMultiple`, `TileChangeRequest` memperbarui tile dan menghapus/menyegarkan extra jika item berubah.
+Handlers for `SendTileUpdateData`, `SendTileUpdateDataMultiple`, and `TileChangeRequest` update tiles and clear/refresh extras when the item changes.
 
-### Flag Tile
+### Tile Flags
 
-Flag tile disimpan sebagai bitmask. Yang penting:
+Tile flags are stored as a bitmask. Important bits:
 
 - `water` = bit `0x0400`
 - `fire` = bit `0x1000`
-- `ready` = bit `0x40` (penanda internal dari seed extra; **overload bit internal**)
+- `ready` = bit `0x40` (internal marker from seed extra; **overloaded internal bit**)
 
-> Jangan mengubah arti bit `0x40` tanpa menyesuaikan parser seed, snapshot, dan Lua `getTile`/`checkTile`/`getExtraTile`.
+> Do not change the meaning of bit `0x40` without updating the seed parser, snapshot, and Lua `getTile`/`checkTile`/`getExtraTile`.
 
-`BotTileFlags` menguraikan:
+`BotTileFlags` decodes:
 
 ```text
 locked, area, flipped, enabled, isPublic, silenced, water, glue, burn,
 painted, tileExtra, wasSpliced, willSpawnSeedToo, seed, red, green, blue
 ```
 
-### Tile Extra
+### Tile Extras
 
-`ReadTileString` + `ParseTileExtraInfo` membaca extra untuk:
+`ReadTileString` + `ParseTileExtraInfo` read extras for:
 
-- **Door** — label, flags, dll.
-- **Sign** — teks label.
+- **Door** — label, flags, etc.
+- **Sign** — label text.
 - **Lock** — owner, admin list, flags.
 - **Seed** — growth, progress, ready, fruit count, last update.
 
-Untuk jenis lain, `type` tetap disimpan. `getExtraTile(x, y)` mengembalikan data ini ke Lua, dan `tileLabel(x, y)` mengembalikan labelnya.
+For other kinds, `type` is still stored. `getExtraTile(x, y)` returns this data to Lua, and `tileLabel(x, y)` returns the label.
 
 ### Inventory
 
-Ditangani dari `SendInventoryState`, `ModifyItemInventory`, dan `ItemChangeObject`. Inventory disimpan sebagai map `itemId -> count`.
+Handled from `SendInventoryState`, `ModifyItemInventory`, and `ItemChangeObject`. Inventory is stored as a map `itemId -> count`.
 
-### Pemain / NetAvatar
+### Players / NetAvatar
 
-Ditangani dari `OnSpawn`, `OnSetPos`, `State`, `SetCharacterState`, `OnSetBux`.
+Handled from `OnSpawn`, `OnSetPos`, `State`, `SetCharacterState`, and `OnSetBux`.
 
-Field yang sudah di-parse:
+Fields already parsed:
 
-- Posisi, nama, world, country, gems, userId, flags, flags2
-- Ukuran, arah hadap, ping
-- Kosmetik: hair, shirt, pants, feet, face, hand, back, mask, necklace
-- `skinColor`, `clothing` (dari `OnSpawn`)
+- Position, name, world, country, gems, userId, flags, flags2
+- Size, facing direction, ping
+- Cosmetics: hair, shirt, pants, feet, face, hand, back, mask, necklace
+- `skinColor`, `clothing` (from `OnSpawn`)
 
-Field yang **masih placeholder** (belum ada parser):
+Fields that are **still placeholders** (no parser yet):
 
 - `quickSlot`, `backpackSlot`, `selectedItem`, `punchId`, `gemsCollected`
 
-Field ini tetap ada di `BotPlayerInfo` dan tabel NetAvatar Lua demi kompatibilitas API, tetapi nilainya nol/kosong.
+These fields remain in `BotPlayerInfo` and the Lua NetAvatar table for API compatibility, but their values are zero/empty.
 
-`OnSpawn` parsing clothing/skinColor bersifat eksperimental dan belum diverifikasi penuh terhadap semua format packet.
+The `OnSpawn` clothing/skinColor parsing is experimental and has not been fully verified against every packet format.
 
-### NPC
+### NPCs
 
-- Struct `BotNpcInfo` dan Lua `getNpc` tersedia.
-- Enum `GamePacketType::Npc = 0x22` ada.
-- **Belum ada handler packet NPC yang lengkap**, jadi daftar NPC bisa kosong.
-- `getNPCList` tidak diregistrasi; `getAccesslist` dan `getGhost` adalah stub tabel kosong.
+- The `BotNpcInfo` struct and Lua `getNpc` exist.
+- The `GamePacketType::Npc = 0x22` enum exists.
+- **There is no complete NPC packet handler yet**, so the NPC list may be empty.
+- `getNPCList` is not registered; `getAccesslist` and `getGhost` are empty-table stubs.
 
 ## 7. VariantList
 
-`VariantList` dapat berisi tipe: `Float`, `String`, `Vec2`, `Vec3`, `Unsigned`, `Signed`. Dipakai untuk payload berstruktur seperti inventory dan event. Helper: `Deserialize`, `Get`, `ArgString`, `ArgInt`.
+`VariantList` can contain types: `Float`, `String`, `Vec2`, `Vec3`, `Unsigned`, `Signed`. It is used for structured payloads such as inventory and events. Helpers: `Deserialize`, `Get`, `ArgString`, `ArgInt`.
 
-## 8. Catatan Kompatibilitas
+## 8. Compatibility Notes
 
-Keputusan yang diambil setelah audit terhadap referensi komunitas (Growlauncher, PowerKuy/Growpai, GENTA, nxrth, DeepInternal):
+Decisions made after auditing community references (Growlauncher, PowerKuy/Growpai, GENTA, nxrth, DeepInternal):
 
-1. **Pertahankan nama field & alias Lua** — script dan data pengguna lama bergantung padanya.
-2. **Jangan isi field placeholder dengan parser spekulatif** — `quickSlot`, `backpackSlot`, `selectedItem`, `punchId`, `gemsCollected` dibiarkan apa adanya sampai format packet terverifikasi.
-3. **Jangan tambah `getNPCList`** — hanya `getNpc` yang tersedia; `getGhost` tetap stub.
-4. **Perbedaan struktur referensi** — struct NetAvatar di referensi seperti Growlauncher (`current/target`, `equip/effect`, `punchID`) berbeda dengan struktur internal Deepest (`posX/posY`, field kosmetik datar, `punchId`). Jangan menyamakan tanpa menyesuaikan seluruh parser dan Lua.
-5. **Snapshot JSON dan `bot.json`** — key tidak boleh di-rename/dihapus.
-6. **Debug log** — `debugMask` mengaktifkan log verbose; gunakan untuk memeriksa packet yang tidak dikenal.
+1. **Keep field names and Lua aliases** — existing scripts and user data depend on them.
+2. **Do not fill placeholder fields with speculative parsers** — `quickSlot`, `backpackSlot`, `selectedItem`, `punchId`, and `gemsCollected` are left as-is until the packet format is verified.
+3. **Do not add `getNPCList`** — only `getNpc` is available; `getGhost` remains a stub.
+4. **Reference structure differences** — NetAvatar structs in references such as Growlauncher (`current/target`, `equip/effect`, `punchID`) differ from Deepest's internal structure (`posX/posY`, flat cosmetic fields, `punchId`). Do not align them without updating every parser and Lua function.
+5. **Snapshot JSON and `bot.json`** — keys must not be renamed or removed.
+6. **Debug log** — `debugMask` enables verbose logging; use it to inspect unknown packets.
 
-## 9. Menambah / Memperbaiki Handler
+## 9. Adding / Fixing a Handler
 
-1. Tambah/ubah tipe di `GamePacketType` dan parsing di `gt_protocol.cpp`.
-2. Tangani packet di packet loop `bot_engine.cpp` (dekat handler `State`, `SendInventoryState`, dll).
-3. Perbarui state `BotRuntime` di bawah lock.
-4. Ekspos ke snapshot (`BuildSnapshot` di `jni_bridge.cpp` + `Snapshot.java`) jika perlu UI.
-5. Ekspos ke Lua (`BotLuaXxx` + registrasi di `RegisterBotLua`).
-6. Uji dengan `adb logcat -s Deepest` dan DebugScreen.
+1. Add/update the type in `GamePacketType` and parsing in `gt_protocol.cpp`.
+2. Handle the packet in the `bot_engine.cpp` packet loop (near `State`, `SendInventoryState`, etc.).
+3. Update `BotRuntime` state under the lock.
+4. Expose it to the snapshot (`BuildSnapshot` in `jni_bridge.cpp` + `Snapshot.java`) if the UI needs it.
+5. Expose it to Lua (`BotLuaXxx` + registration in `RegisterBotLua`).
+6. Test with `adb logcat -s Deepest` and DebugScreen.
 
-Referensi implementasi: `gt_protocol.hpp/.cpp`, `gt_login.cpp`, `bot_engine.cpp`.
+Implementation references: `gt_protocol.hpp/.cpp`, `gt_login.cpp`, `bot_engine.cpp`.

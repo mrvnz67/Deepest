@@ -1,158 +1,158 @@
 # Automation
 
-Semua opsi automation berasal dari `BotAutomationConfig` (`app/src/main/cpp/multibot_manager.hpp`) dan dicerminkan di `AutomationConfig.java`. UI mengedit salinan `draft` lalu mengirim **diff** ke native melalui `patchBotAutomation`, sehingga perubahan dari sumber lain tidak tertimpa.
+All automation options come from `BotAutomationConfig` (`app/src/main/cpp/multibot_manager.hpp`) and are mirrored in `AutomationConfig.java`. The UI edits a `draft` copy and sends a **diff** to native via `patchBotAutomation`, so changes from other sources are not overwritten.
 
-Tab **Automation** memiliki modul: `Rotation`, `PNB`, `Move`, `BF ID`, `Spam`. Opsi lain tetap tersedia di konfigurasi bot/JSON dan dipakai engine.
+The **Automation** tab has five modules: `Rotation`, `PNB`, `Move`, `BF ID`, `Spam`. Other options remain available in the bot configuration/JSON and are used by the engine.
 
-## 1. Identitas Bot (Bukan Automation)
+## 1. Bot Identity (Not Automation)
 
-| Field | Keterangan |
+| Field | Description |
 |---|---|
-| `name` | Nama tampilan bot di UI |
-| `loginMode` | `google`, `growid`, atau custom |
-| `token` | Token Google / token record |
-| `username`, `password` | Kredensial GrowID |
-| `targetWorld` | World tujuan setelah login |
-| `luaScript` | Script Lua yang disimpan untuk bot |
+| `name` | Bot display name in the UI |
+| `loginMode` | `google`, `growid`, or custom |
+| `token` | Google token / token record |
+| `username`, `password` | GrowID credentials |
+| `targetWorld` | World to join after login |
+| `luaScript` | Lua script saved for the bot |
 
-`setBotConfig` mengabaikan perubahan selama bot sedang berjalan. Hentikan bot dulu sebelum mengubah identitas.
+`setBotConfig` ignores changes while the bot is running. Stop the bot before changing its identity.
 
-## 2. Auto Farm dan Collect
+## 2. Auto Farm and Collect
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `autoFarm` | `false` | Aktifkan auto farm |
-| `autoCollect` | `false` | Aktifkan auto collect drop |
-| `antiTakeGems` | `false` | Cegah pengambilan gems otomatis |
-| `fastDice` | `false` | Mode dadu cepat |
-| `fishing` | `false` | Alias lama untuk fishing |
-| `pathFinder` | `false` | Gunakan pathfinding saat bergerak |
-| `put` | `true` | Taruh/plant item |
-| `breakBlocks` | `true` | Hancurkan block |
-| `collect` | `true` | Ambil drop |
-| `itemId` | `2` | ID item yang dipakai untuk farm |
-| `punchDelayMs` | `450` | Jeda pukul (ms) |
-| `placeDelayMs` | `400` | Jeda taruh (ms) |
-| `collectRadius` | `10` | Radius tile untuk auto collect |
-| `collectDelayMs` | `100` | Jeda antar collect (ms) |
-| `box[25]` | semua `false` | Grid 5×5 area farm yang dipilih |
+| `autoFarm` | `false` | Enable auto farm |
+| `autoCollect` | `false` | Enable auto collect for drops |
+| `antiTakeGems` | `false` | Prevent automatic gem collection |
+| `fastDice` | `false` | Fast dice mode |
+| `fishing` | `false` | Legacy fishing alias |
+| `pathFinder` | `false` | Use pathfinding when moving |
+| `put` | `true` | Place/plant items |
+| `breakBlocks` | `true` | Break blocks |
+| `collect` | `true` | Collect drops |
+| `itemId` | `2` | Item ID used for farming |
+| `punchDelayMs` | `450` | Punch delay (ms) |
+| `placeDelayMs` | `400` | Place delay (ms) |
+| `collectRadius` | `10` | Tile radius for auto collect |
+| `collectDelayMs` | `100` | Delay between collects (ms) |
+| `box[25]` | all `false` | Selected 5x5 farm area grid |
 
 ## 3. Rotation Farming
 
-Rotation adalah modul farming berputar: harvest → plant → pindah world/storage sesuai konfigurasi.
+Rotation is a cyclic farming module: harvest, plant, and move between worlds/storage according to configuration.
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `rotationEnabled` | `false` | Aktifkan rotation |
-| `rotationIntervalSec` | `60` | Interval siklus (detik) |
-| `rotationMode` | `1` | Mode rotation |
-| `rotationWorld` | kosong | World utama (`nama\|id`) |
-| `rotationStorageWorld` | kosong | World penyimpanan |
-| `rotationStorageWorldSeed` | kosong | World storage seed |
-| `rotationStorageWorldPack` | kosong | World storage pack |
-| `rotationBlockId` | `2` | ID block yang ditanam/dihancurkan |
-| `rotationSeedId` | `3` | ID seed |
-| `rotationHits` | `3` | Jumlah pukulan per block |
-| `rotationPlaceDelayMs` | `200` | Jeda taruh |
-| `rotationBreakDelayMs` | `200` | Jeda hancurkan |
-| `rotationFloatDelayMs` | `500` | Jeda saat block float |
-| `rotationStaticDelayMs` | `100` | Jeda saat block static |
-| `rotationPnbDelayMs` | `100` | Jeda aksi PNB |
-| `rotationPlantDelayMs` | `120` | Jeda plant |
-| `rotationHarvestDelayMs` | `150` | Jeda harvest |
-| `rotationWidth` | `1` | Lebar area scan |
-| `rotationDirection` | `0` | Arah scan |
-| `rotationHoldLimit` | `150` | Batas hold |
-| `rotationSeedThreshold` | `40` | Ambang jumlah seed |
+| `rotationEnabled` | `false` | Enable rotation |
+| `rotationIntervalSec` | `60` | Cycle interval (seconds) |
+| `rotationMode` | `1` | Rotation mode |
+| `rotationWorld` | empty | Main world (`name\|id`) |
+| `rotationStorageWorld` | empty | Storage world |
+| `rotationStorageWorldSeed` | empty | Seed storage world |
+| `rotationStorageWorldPack` | empty | Pack storage world |
+| `rotationBlockId` | `2` | Block ID planted/broken |
+| `rotationSeedId` | `3` | Seed ID |
+| `rotationHits` | `3` | Hits per block |
+| `rotationPlaceDelayMs` | `200` | Place delay |
+| `rotationBreakDelayMs` | `200` | Break delay |
+| `rotationFloatDelayMs` | `500` | Delay for floating blocks |
+| `rotationStaticDelayMs` | `100` | Delay for static blocks |
+| `rotationPnbDelayMs` | `100` | PNB action delay |
+| `rotationPlantDelayMs` | `120` | Plant delay |
+| `rotationHarvestDelayMs` | `150` | Harvest delay |
+| `rotationWidth` | `1` | Scan area width |
+| `rotationDirection` | `0` | Scan direction |
+| `rotationHoldLimit` | `150` | Hold limit |
+| `rotationSeedThreshold` | `40` | Seed count threshold |
 | `rotationDropWTW` | `false` | Drop waste-to-world |
-| `rotationDropTileId` | `340` | Tile ID untuk drop WTW |
-| `rotationDoorBlockId` | `12` | Block ID pintu |
-| `rotationDoorDelayMs` | `1000` | Jeda saat lewat pintu |
-| `rotationToDrop` | `5` | Ambang untuk drop |
-| `rotationToGet` | `100` | Ambang untuk ambil |
+| `rotationDropTileId` | `340` | Tile ID for drop WTW |
+| `rotationDoorBlockId` | `12` | Door block ID |
+| `rotationDoorDelayMs` | `1000` | Door delay |
+| `rotationToDrop` | `5` | Drop threshold |
+| `rotationToGet` | `100` | Get threshold |
 
-UI Rotation mengatur `rotationSeedId`; saat diubah, UI juga menyesuaikan `rotationBlockId = seedId - 1` dan beberapa default (hold limit, threshold, width, direction) agar konsisten.
+The Rotation UI controls `rotationSeedId`; when it changes, the UI also adjusts `rotationBlockId = seedId - 1` and several defaults (hold limit, threshold, width, direction) to keep them consistent.
 
-## 4. Modul Lain
+## 4. Other Modules
 
 ### Fishing
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `fishingEnabled` | `false` | Aktifkan auto fishing |
-| `fishingCastDelayMs` | `1200` | Jeda cast |
-| `fishingReelDelayMs` | `350` | Jeda reel |
+| `fishingEnabled` | `false` | Enable auto fishing |
+| `fishingCastDelayMs` | `1200` | Cast delay |
+| `fishingReelDelayMs` | `350` | Reel delay |
 
 ### Chemystech
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `chemystechEnabled` | `false` | Aktifkan chemystech |
-| `chemystechStepDelayMs` | `500` | Jeda per langkah |
-| `chemystechMaxRounds` | `5` | Maksimum round |
+| `chemystechEnabled` | `false` | Enable chemystech |
+| `chemystechStepDelayMs` | `500` | Delay per step |
+| `chemystechMaxRounds` | `5` | Maximum rounds |
 
 ### Wolf
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `wolfEnabled` | `false` | Aktifkan auto wolf |
-| `wolfAttackDelayMs` | `400` | Jeda serang |
-| `wolfSearchRadius` | `8` | Radius pencarian |
+| `wolfEnabled` | `false` | Enable auto wolf |
+| `wolfAttackDelayMs` | `400` | Attack delay |
+| `wolfSearchRadius` | `8` | Search radius |
 
 ### Spam
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `spamEnabled` | `false` | Aktifkan spam chat |
-| `spamDelayMs` | `1500` | Jeda antar pesan |
-| `spamText1`..`spamText4` | kosong | Teks spam; kosong = dilewati |
+| `spamEnabled` | `false` | Enable chat spam |
+| `spamDelayMs` | `1500` | Delay between messages |
+| `spamText1`..`spamText4` | empty | Spam texts; empty = skipped |
 
 ### BF ID
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `bfIdEnabled` | `false` | Aktifkan brute-force ID |
-| `bfIdWorld` | kosong | World target |
-| `bfIdWebhook` | kosong | Webhook untuk hasil |
-| `bfIdWordlist` | kosong | Wordlist ID |
+| `bfIdEnabled` | `false` | Enable brute-force ID |
+| `bfIdWorld` | empty | Target world |
+| `bfIdWebhook` | empty | Webhook for results |
+| `bfIdWordlist` | empty | ID wordlist |
 
 ### Move
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `moveEnabled` | `false` | Aktifkan auto move |
-| `moveTargetX`, `moveTargetY` | `0` | Tile target |
-| `moveStepDelayMs` | `150` | Jeda per langkah |
+| `moveEnabled` | `false` | Enable auto move |
+| `moveTargetX`, `moveTargetY` | `0` | Target tile |
+| `moveStepDelayMs` | `150` | Delay per step |
 
-Bot berjalan ke tile target menggunakan pathfinder. Move nonaktif saat Rotation atau BF ID aktif.
+The bot walks to the target tile using the pathfinder. Move is disabled while Rotation or BF ID is active.
 
-## 5. Keamanan Sesi dan World
+## 5. Session and World Safety
 
-| Field | Default | Keterangan |
+| Field | Default | Description |
 |---|---|---|
-| `autoDisconnect` | `false` | Putuskan koneksi otomatis saat kondisi tertentu |
-| `autoDisconnectWhenMods` | `true` | Termasuk saat moderator terdeteksi |
-| `autoAcceptAccess` | `false` | Terima permintaan akses otomatis |
-| `autoLeave` | `false` | Keluar world otomatis |
-| `autoReconnect` | `true` | Sambung ulang otomatis setelah disconnect |
-| `debugMask` | `0` | Bitmask kategori debug log |
+| `autoDisconnect` | `false` | Disconnect automatically under certain conditions |
+| `autoDisconnectWhenMods` | `true` | Include moderator detection |
+| `autoAcceptAccess` | `false` | Accept access requests automatically |
+| `autoLeave` | `false` | Leave the world automatically |
+| `autoReconnect` | `true` | Reconnect automatically after a disconnect |
+| `debugMask` | `0` | Debug log category bitmask |
 
-## 6. Diff Automation
+## 6. Automation Diff
 
-UI tidak mengirim seluruh konfigurasi. Alur:
+The UI does not send the whole configuration. Flow:
 
-1. `AutomationScreen` menyalin `draft` dari bot terpilih.
-2. Setiap perubahan widget mengubah `draft`.
-3. `push()` memanggil `patchAutomationDiff(idx, baseDraft, draft)`.
-4. Native hanya menerapkan field yang berubah.
+1. `AutomationScreen` copies a `draft` from the selected bot.
+2. Each widget change mutates `draft`.
+3. `push()` calls `patchAutomationDiff(idx, baseDraft, draft)`.
+4. Native applies only the changed fields.
 
-Dengan begitu, perubahan yang dilakukan Lua, database, atau layar lain tidak tertimpa draft lama.
+This keeps changes made by Lua, the database, or other screens from being overwritten by a stale draft.
 
-## 7. Catatan Perilaku
+## 7. Behavior Notes
 
-- Automation dijalankan di tick bot thread setelah world siap; bergantung pada `hasPos` dan status world.
-- Field yang belum diimplementasikan tetap disimpan agar kompatibel dengan konfigurasi lama.
-- Jangan mengubah nama key JSON atau `bot.json`; data pengguna lama bergantung padanya.
-- Untuk menambah opsi baru, ikuti resep di [ARSITEKTUR.md](ARSITEKTUR.md#menambah-opsi-automation).
+- Automation runs in the bot thread tick once the world is ready; it depends on `hasPos` and world state.
+- Fields that are not implemented yet are still stored to stay compatible with old configurations.
+- Do not rename JSON keys or `bot.json` fields; old user data depends on them.
+- To add a new option, follow the recipe in [ARSITEKTUR.md](ARSITEKTUR.md#adding-an-automation-option).
 
-Referensi field lengkap: `app/src/main/cpp/multibot_manager.hpp` (`BotAutomationConfig`) dan `app/src/main/java/com/deepest/app/AutomationConfig.java`.
+Full field reference: `app/src/main/cpp/multibot_manager.hpp` (`BotAutomationConfig`) and `app/src/main/java/com/deepest/app/AutomationConfig.java`.
