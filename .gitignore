@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Native build cache
+.cxx/
+app/.cxx/
+app/build/intermediates/cxx/
+
+# Local machine config
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Node / tooling
+node_modules/
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log
+captures/

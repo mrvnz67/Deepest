@@ -1,0 +1,593 @@
+#include <jni.h>
+
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "bot_engine.hpp"
+#include "bot_store.hpp"
+#include "compat.hpp"
+#include "google_browser.hpp"
+#include "gt_http.hpp"
+#include "gt_login.hpp"
+#include "gt_protocol.hpp"
+#include "itemdb.hpp"
+#include "jni_util.hpp"
+#include "mini_json.hpp"
+#include "multibot_manager.hpp"
+
+using namespace di::multibot;
+
+namespace {
+
+std::string Js(JNIEnv* env, jstring s) { return di::android::FromJString(env, s); }
+jstring JsOut(JNIEnv* env, const std::string& s) { return di::android::ToJString(env, s); }
+
+std::string AutomationToJson(const BotAutomationConfig& a) {
+    std::string j = "{";
+    auto B = [&](const char* k, bool v) { j += "\""; j += k; j += "\":"; j += (v ? "true" : "false"); j += ","; };
+    auto I = [&](const char* k, int v) { j += "\""; j += k; j += "\":"; j += std::to_string(v); j += ","; };
+    auto S = [&](const char* k, const std::string& v) {
+        j += "\""; j += k; j += "\":\""; j += JsonEscapeStr(v); j += "\",";
+    };
+    B("autoFarm", a.autoFarm); B("autoCollect", a.autoCollect); B("antiTakeGems", a.antiTakeGems);
+    B("fastDice", a.fastDice); B("fishing", a.fishing); B("pathFinder", a.pathFinder);
+    B("put", a.put); B("breakBlocks", a.breakBlocks); B("collect", a.collect);
+    I("itemId", a.itemId); I("punchDelayMs", a.punchDelayMs); I("placeDelayMs", a.placeDelayMs);
+    I("collectRadius", a.collectRadius); I("collectDelayMs", a.collectDelayMs);
+    {
+        std::string box;
+        for (int i = 0; i < 25; ++i) { if (i) box += ','; box += a.box[i] ? '1' : '0'; }
+        S("box", box);
+    }
+    B("rotationEnabled", a.rotationEnabled); I("rotationIntervalSec", a.rotationIntervalSec);
+    I("rotationMode", a.rotationMode); S("rotationWorld", a.rotationWorld);
+    S("rotationStorageWorld", a.rotationStorageWorld);
+    S("rotationStorageWorldSeed", a.rotationStorageWorldSeed);
+    S("rotationStorageWorldPack", a.rotationStorageWorldPack);
+    I("rotationBlockId", a.rotationBlockId); I("rotationSeedId", a.rotationSeedId);
+    I("rotationHits", a.rotationHits); I("rotationPlaceDelayMs", a.rotationPlaceDelayMs);
+    I("rotationBreakDelayMs", a.rotationBreakDelayMs); I("rotationFloatDelayMs", a.rotationFloatDelayMs);
+    I("rotationStaticDelayMs", a.rotationStaticDelayMs); I("rotationPnbDelayMs", a.rotationPnbDelayMs);
+    I("rotationPlantDelayMs", a.rotationPlantDelayMs); I("rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+    I("rotationWidth", a.rotationWidth); I("rotationDirection", a.rotationDirection);
+    I("rotationHoldLimit", a.rotationHoldLimit); I("rotationSeedThreshold", a.rotationSeedThreshold);
+    B("rotationDropWTW", a.rotationDropWTW); I("rotationDropTileId", a.rotationDropTileId);
+    I("rotationDoorBlockId", a.rotationDoorBlockId); I("rotationDoorDelayMs", a.rotationDoorDelayMs);
+    I("rotationToDrop", a.rotationToDrop); I("rotationToGet", a.rotationToGet);
+    B("fishingEnabled", a.fishingEnabled); I("fishingCastDelayMs", a.fishingCastDelayMs);
+    I("fishingReelDelayMs", a.fishingReelDelayMs); B("chemystechEnabled", a.chemystechEnabled);
+    I("chemystechStepDelayMs", a.chemystechStepDelayMs); I("chemystechMaxRounds", a.chemystechMaxRounds);
+    B("wolfEnabled", a.wolfEnabled); I("wolfAttackDelayMs", a.wolfAttackDelayMs);
+    I("wolfSearchRadius", a.wolfSearchRadius);
+    B("autoDisconnect", a.autoDisconnect); B("autoDisconnectWhenMods", a.autoDisconnectWhenMods);
+    B("autoAcceptAccess", a.autoAcceptAccess); B("autoLeave", a.autoLeave); I("debugMask", a.debugMask);
+    B("autoReconnect", a.autoReconnect);
+    B("spamEnabled", a.spamEnabled); I("spamDelayMs", a.spamDelayMs);
+    S("spamText1", a.spamText1); S("spamText2", a.spamText2);
+    S("spamText3", a.spamText3); S("spamText4", a.spamText4);
+    B("bfIdEnabled", a.bfIdEnabled); S("bfIdWorld", a.bfIdWorld);
+    S("bfIdWebhook", a.bfIdWebhook); S("bfIdWordlist", a.bfIdWordlist);
+    B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
+    I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
+    if (!j.empty() && j.back() == ',') j.pop_back();
+    j += "}";
+    return j;
+}
+
+BotAutomationConfig AutomationFromJson(const std::string& json) {
+    auto m = ParseFlatJsonObject(json);
+    BotAutomationConfig a;
+    a.autoFarm = JsonBool(m, "autoFarm", a.autoFarm);
+    a.autoCollect = JsonBool(m, "autoCollect", a.autoCollect);
+    a.antiTakeGems = JsonBool(m, "antiTakeGems", a.antiTakeGems);
+    a.fastDice = JsonBool(m, "fastDice", a.fastDice);
+    a.fishing = JsonBool(m, "fishing", a.fishing);
+    a.pathFinder = JsonBool(m, "pathFinder", a.pathFinder);
+    a.put = JsonBool(m, "put", a.put);
+    a.breakBlocks = JsonBool(m, "breakBlocks", a.breakBlocks);
+    a.collect = JsonBool(m, "collect", a.collect);
+    a.itemId = JsonInt(m, "itemId", a.itemId);
+    a.punchDelayMs = JsonInt(m, "punchDelayMs", a.punchDelayMs);
+    a.placeDelayMs = JsonInt(m, "placeDelayMs", a.placeDelayMs);
+    a.collectRadius = JsonInt(m, "collectRadius", a.collectRadius);
+    a.collectDelayMs = JsonInt(m, "collectDelayMs", a.collectDelayMs);
+    {
+        std::string box = JsonStr(m, "box");
+        std::size_t p = 0;
+        int idx = 0;
+        while (p <= box.size() && idx < 25) {
+            std::size_t c = box.find(',', p);
+            std::string v = box.substr(p, c == std::string::npos ? std::string::npos : c - p);
+            a.box[idx++] = (v == "1" || v == "true");
+            if (c == std::string::npos) break;
+            p = c + 1;
+        }
+    }
+    a.rotationEnabled = JsonBool(m, "rotationEnabled", a.rotationEnabled);
+    a.rotationIntervalSec = JsonInt(m, "rotationIntervalSec", a.rotationIntervalSec);
+    a.rotationMode = JsonInt(m, "rotationMode", a.rotationMode);
+    a.rotationWorld = JsonStr(m, "rotationWorld", a.rotationWorld);
+    a.rotationStorageWorld = JsonStr(m, "rotationStorageWorld", a.rotationStorageWorld);
+    a.rotationStorageWorldSeed = JsonStr(m, "rotationStorageWorldSeed", a.rotationStorageWorldSeed);
+    a.rotationStorageWorldPack = JsonStr(m, "rotationStorageWorldPack", a.rotationStorageWorldPack);
+    a.rotationBlockId = JsonInt(m, "rotationBlockId", a.rotationBlockId);
+    a.rotationSeedId = JsonInt(m, "rotationSeedId", a.rotationSeedId);
+    a.rotationHits = JsonInt(m, "rotationHits", a.rotationHits);
+    a.rotationPlaceDelayMs = JsonInt(m, "rotationPlaceDelayMs", a.rotationPlaceDelayMs);
+    a.rotationBreakDelayMs = JsonInt(m, "rotationBreakDelayMs", a.rotationBreakDelayMs);
+    a.rotationFloatDelayMs = JsonInt(m, "rotationFloatDelayMs", a.rotationFloatDelayMs);
+    a.rotationStaticDelayMs = JsonInt(m, "rotationStaticDelayMs", a.rotationStaticDelayMs);
+    a.rotationPnbDelayMs = JsonInt(m, "rotationPnbDelayMs", a.rotationPnbDelayMs);
+    a.rotationPlantDelayMs = JsonInt(m, "rotationPlantDelayMs", a.rotationPlantDelayMs);
+    a.rotationHarvestDelayMs = JsonInt(m, "rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+    a.rotationWidth = JsonInt(m, "rotationWidth", a.rotationWidth);
+    a.rotationDirection = JsonInt(m, "rotationDirection", a.rotationDirection);
+    a.rotationHoldLimit = JsonInt(m, "rotationHoldLimit", a.rotationHoldLimit);
+    a.rotationSeedThreshold = JsonInt(m, "rotationSeedThreshold", a.rotationSeedThreshold);
+    a.rotationDropWTW = JsonBool(m, "rotationDropWTW", a.rotationDropWTW);
+    a.rotationDropTileId = JsonInt(m, "rotationDropTileId", a.rotationDropTileId);
+    a.rotationDoorBlockId = JsonInt(m, "rotationDoorBlockId", a.rotationDoorBlockId);
+    a.rotationDoorDelayMs = JsonInt(m, "rotationDoorDelayMs", a.rotationDoorDelayMs);
+    a.rotationToDrop = JsonInt(m, "rotationToDrop", a.rotationToDrop);
+    a.rotationToGet = JsonInt(m, "rotationToGet", a.rotationToGet);
+    a.fishingEnabled = JsonBool(m, "fishingEnabled", a.fishingEnabled);
+    a.fishingCastDelayMs = JsonInt(m, "fishingCastDelayMs", a.fishingCastDelayMs);
+    a.fishingReelDelayMs = JsonInt(m, "fishingReelDelayMs", a.fishingReelDelayMs);
+    a.chemystechEnabled = JsonBool(m, "chemystechEnabled", a.chemystechEnabled);
+    a.chemystechStepDelayMs = JsonInt(m, "chemystechStepDelayMs", a.chemystechStepDelayMs);
+    a.chemystechMaxRounds = JsonInt(m, "chemystechMaxRounds", a.chemystechMaxRounds);
+    a.wolfEnabled = JsonBool(m, "wolfEnabled", a.wolfEnabled);
+    a.wolfAttackDelayMs = JsonInt(m, "wolfAttackDelayMs", a.wolfAttackDelayMs);
+    a.wolfSearchRadius = JsonInt(m, "wolfSearchRadius", a.wolfSearchRadius);
+    a.autoDisconnect = JsonBool(m, "autoDisconnect", a.autoDisconnect);
+    a.autoDisconnectWhenMods = JsonBool(m, "autoDisconnectWhenMods", a.autoDisconnectWhenMods);
+    a.autoAcceptAccess = JsonBool(m, "autoAcceptAccess", a.autoAcceptAccess);
+    a.autoLeave = JsonBool(m, "autoLeave", a.autoLeave);
+    a.debugMask = JsonInt(m, "debugMask", a.debugMask);
+    a.autoReconnect = JsonBool(m, "autoReconnect", a.autoReconnect);
+    a.spamEnabled = JsonBool(m, "spamEnabled", a.spamEnabled);
+    a.spamDelayMs = JsonInt(m, "spamDelayMs", a.spamDelayMs);
+    a.spamText1 = JsonStr(m, "spamText1", a.spamText1);
+    a.spamText2 = JsonStr(m, "spamText2", a.spamText2);
+    a.spamText3 = JsonStr(m, "spamText3", a.spamText3);
+    a.spamText4 = JsonStr(m, "spamText4", a.spamText4);
+    a.bfIdEnabled = JsonBool(m, "bfIdEnabled", a.bfIdEnabled);
+    a.bfIdWorld = JsonStr(m, "bfIdWorld", a.bfIdWorld);
+    a.bfIdWebhook = JsonStr(m, "bfIdWebhook", a.bfIdWebhook);
+    a.bfIdWordlist = JsonStr(m, "bfIdWordlist", a.bfIdWordlist);
+    a.moveEnabled = JsonBool(m, "moveEnabled", a.moveEnabled);
+    a.moveTargetX = JsonInt(m, "moveTargetX", a.moveTargetX);
+    a.moveTargetY = JsonInt(m, "moveTargetY", a.moveTargetY);
+    a.moveStepDelayMs = JsonInt(m, "moveStepDelayMs", a.moveStepDelayMs);
+    return a;
+}
+
+std::string JsonNum(float v) {
+    if (!std::isfinite(v)) return "0";
+    return std::to_string(v);
+}
+
+BotAutomationConfig ApplyAutomationPatch(const BotAutomationConfig& cur, const std::string& patchJson) {
+    auto patch = ParseFlatJsonObject(patchJson);
+    if (patch.empty()) return cur;
+    auto merged = ParseFlatJsonObject(AutomationToJson(cur));
+    for (const auto& kv : patch) merged[kv.first] = kv.second;
+    std::string mergedJson = "{";
+    bool first = true;
+    for (const auto& kv : merged) {
+        if (!first) mergedJson += ",";
+        first = false;
+        mergedJson += "\"";
+        mergedJson += kv.first;
+        mergedJson += "\":\"";
+        mergedJson += JsonEscapeStr(kv.second);
+        mergedJson += "\"";
+    }
+    mergedJson += "}";
+    return AutomationFromJson(mergedJson);
+}
+
+std::string BuildSnapshot() {
+    auto& mgr = MultiBotManager::Get();
+    mgr.SyncDisplayNames();
+    auto& bots = mgr.GetBots();
+    std::string j = "{\"bots\":[";
+    for (std::size_t i = 0; i < bots.size(); ++i) {
+        const auto& bot = bots[i];
+        if (i) j += ",";
+        bool running = false, luaRunning = false, inWorld = false;
+        int gems = 0, ping = 0;
+        int tileX = 0, tileY = 0;
+        float posX = 0.0f, posY = 0.0f;
+        bool hasPos = false;
+        std::string status = "Idle", world, error, luaStatus = "Idle";
+        std::string growId;
+        std::string playtime;
+        std::vector<std::string> logs;
+        int worldW = 0, worldH = 0, bfAttempts = 0, bfFound = 0;
+        std::string bfStatus, bfLastFound;
+        std::vector<uint16_t> tiles;
+        std::vector<std::pair<int, int>> inv;
+        std::vector<BotDropInfo> drops;
+        std::string debugText;
+        if (bot.runtime) {
+            running = bot.runtime->running.load();
+            luaRunning = bot.runtime->luaRunning.load();
+            debugText = bot.runtime->GetDebugLog();
+            if (debugText.size() > 12000) debugText.erase(0, debugText.size() - 12000);
+            std::lock_guard<std::mutex> lk(bot.runtime->mu);
+            inWorld = bot.runtime->inWorld;
+            gems = bot.runtime->gems;
+            ping = bot.runtime->ping;
+            status = bot.runtime->status;
+            world = bot.runtime->world;
+            error = bot.runtime->error;
+            luaStatus = bot.runtime->luaStatus;
+            growId = bot.runtime->growId;
+            playtime = bot.runtime->playtime;
+            tileX = bot.runtime->localTileX;
+            tileY = bot.runtime->localTileY;
+            posX = bot.runtime->posX;
+            posY = bot.runtime->posY;
+            hasPos = bot.runtime->hasPos;
+            logs.assign(bot.runtime->logs.begin(), bot.runtime->logs.end());
+            worldW = bot.runtime->worldWidth;
+            worldH = bot.runtime->worldHeight;
+            bfStatus = bot.runtime->bfStatus;
+            bfAttempts = bot.runtime->bfAttempts;
+            bfFound = bot.runtime->bfFound;
+            bfLastFound = bot.runtime->bfLastFound;
+            tiles = bot.runtime->tiles;
+            inv.assign(bot.runtime->inventory.begin(), bot.runtime->inventory.end());
+            drops = bot.runtime->drops;
+        }
+        j += "{";
+        j += "\"id\":" + std::to_string(bot.id) + ",";
+        j += "\"name\":\"" + JsonEscapeStr(bot.name) + "\",";
+        j += "\"loginMode\":\"" + JsonEscapeStr(bot.loginMode) + "\",";
+        j += "\"token\":\"" + JsonEscapeStr(bot.token) + "\",";
+        j += "\"username\":\"" + JsonEscapeStr(bot.username) + "\",";
+        j += "\"password\":\"" + JsonEscapeStr(bot.password) + "\",";
+        j += "\"targetWorld\":\"" + JsonEscapeStr(bot.targetWorld) + "\",";
+        j += "\"luaScript\":\"" + JsonEscapeStr(bot.luaScript) + "\",";
+        j += "\"automation\":" + AutomationToJson(bot.automation) + ",";
+        j += "\"runtime\":{";
+        j += "\"running\":" + std::string(running ? "true" : "false") + ",";
+        j += "\"luaRunning\":" + std::string(luaRunning ? "true" : "false") + ",";
+        j += "\"inWorld\":" + std::string(inWorld ? "true" : "false") + ",";
+        j += "\"status\":\"" + JsonEscapeStr(status) + "\",";
+        j += "\"world\":\"" + JsonEscapeStr(world) + "\",";
+        j += "\"error\":\"" + JsonEscapeStr(error) + "\",";
+        j += "\"luaStatus\":\"" + JsonEscapeStr(luaStatus) + "\",";
+        j += "\"gems\":" + std::to_string(gems) + ",";
+        j += "\"ping\":" + std::to_string(ping) + ",";
+        j += "\"growId\":\"" + JsonEscapeStr(growId) + "\",";
+        j += "\"playtime\":\"" + JsonEscapeStr(playtime) + "\",";
+        j += "\"hasPos\":" + std::string(hasPos ? "true" : "false") + ",";
+        j += "\"tileX\":" + std::to_string(tileX) + ",";
+        j += "\"tileY\":" + std::to_string(tileY) + ",";
+        j += "\"posX\":" + JsonNum(posX) + ",";
+        j += "\"posY\":" + JsonNum(posY) + ",";
+        j += "\"worldW\":" + std::to_string(worldW) + ",";
+        j += "\"worldH\":" + std::to_string(worldH) + ",";
+        j += "\"bfStatus\":\"" + JsonEscapeStr(bfStatus) + "\",";
+        j += "\"bfAttempts\":" + std::to_string(bfAttempts) + ",";
+        j += "\"bfFound\":" + std::to_string(bfFound) + ",";
+        j += "\"bfLastFound\":\"" + JsonEscapeStr(bfLastFound) + "\",";
+        j += "\"tiles\":[";
+        {
+            std::size_t limit = tiles.size();
+            if (worldW > 0 && worldH > 0) {
+                std::size_t expected = static_cast<std::size_t>(worldW) * static_cast<std::size_t>(worldH);
+                if (limit > expected) limit = expected;
+            }
+            for (std::size_t k = 0; k < limit; ++k) {
+                if (k) j += ",";
+                j += std::to_string(tiles[k]);
+            }
+        }
+        j += "],";
+        j += "\"inventory\":[";
+        for (std::size_t k = 0; k < inv.size(); ++k) {
+            if (k) j += ",";
+            std::string name;
+            di::ItemDbName(inv[k].first, &name);
+            j += "{\"id\":" + std::to_string(inv[k].first) + ",\"count\":" + std::to_string(inv[k].second) +
+                 ",\"name\":\"" + JsonEscapeStr(name) + "\"}";
+        }
+        j += "],";
+        j += "\"drops\":[";
+        {
+            bool first = true;
+            for (const auto& d : drops) {
+                if (!d.hasPos) continue;
+                if (!first) j += ",";
+                first = false;
+                j += "{\"x\":" + std::to_string(d.x) + ",\"y\":" + std::to_string(d.y) + ",\"item\":" +
+                     std::to_string(d.itemId) + "}";
+            }
+        }
+        j += "],";
+        j += "\"debug\":\"" + JsonEscapeStr(debugText) + "\",";
+        j += "\"logs\":[";
+        for (std::size_t k = 0; k < logs.size(); ++k) {
+            if (k) j += ",";
+            j += "\"" + JsonEscapeStr(logs[k]) + "\"";
+        }
+        j += "]}";
+        j += "}";
+    }
+    j += "]}";
+    {
+        static std::uint64_t lastWrite = 0;
+        auto now = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (now - lastWrite >= 500) {
+            lastWrite = now;
+            const std::string& dir = di::DiFilesDir();
+            if (!dir.empty()) {
+                std::string path = dir + "/live_snapshot.json";
+                std::FILE* f = std::fopen(path.c_str(), "wb");
+                if (f) {
+                    std::fwrite(j.data(), 1, j.size(), f);
+                    std::fclose(f);
+                }
+            }
+        }
+    }
+    return j;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    di::android::JniSetVm(vm);
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK && env) {
+        di::android::JniCacheClasses(env);
+    }
+    return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_deepest_app_NativeBridge_init(JNIEnv* env, jclass, jstring jFiles, jstring jCache) {
+    std::string files = Js(env, jFiles);
+    std::string cache = Js(env, jCache);
+    di::DiSetPaths(files, cache);
+    bool ok = di::ItemDbLoad((files + "/items.dat").c_str());
+    if (!ok) ok = di::ItemDbEnsure(files.c_str());
+    DeepestInfoLog("native init: files=%s items=%d", files.c_str(), di::ItemDbCount());
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_snapshot(JNIEnv* env, jclass) {
+    return JsOut(env, BuildSnapshot());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_deepest_app_NativeBridge_addBot(JNIEnv* env, jclass, jstring jName, jstring jToken) {
+    auto& mgr = MultiBotManager::Get();
+    mgr.AddBot(Js(env, jName), Js(env, jToken));
+    return (jint)(mgr.GetBots().size() - 1);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_deepest_app_NativeBridge_addGrowIdBot(JNIEnv* env, jclass, jstring jName, jstring jUser, jstring jPass) {
+    auto& mgr = MultiBotManager::Get();
+    mgr.AddGrowIdBot(Js(env, jName), Js(env, jUser), Js(env, jPass));
+    return (jint)(mgr.GetBots().size() - 1);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_setBotConfig(JNIEnv* env, jclass, jint index, jstring jName, jstring jMode,
+                                               jstring jToken, jstring jUser, jstring jPass, jstring jTarget) {
+    MultiBotManager::Get().SetBotConfig((size_t)index, Js(env, jName), Js(env, jMode), Js(env, jToken),
+                                        Js(env, jUser), Js(env, jPass), Js(env, jTarget));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_removeBot(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().RemoveBot((size_t)index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_startBot(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().StartBot((size_t)index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_stopBot(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().StopBot((size_t)index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_stopAll(JNIEnv*, jclass) {
+    MultiBotManager::Get().StopAll();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_warpBot(JNIEnv* env, jclass, jint index, jstring jTarget) {
+    MultiBotManager::Get().WarpBot((size_t)index, Js(env, jTarget));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_moveBot(JNIEnv*, jclass, jint index, jint dx, jint dy) {
+    MultiBotManager::Get().MoveBot((size_t)index, dx, dy);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_interactBot(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().InteractBot((size_t)index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_setBotAutomation(JNIEnv* env, jclass, jint index, jstring jJson) {
+    BotAutomationConfig cfg = AutomationFromJson(Js(env, jJson));
+    MultiBotManager::Get().SetBotAutomation((size_t)index, cfg);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_patchBotAutomation(JNIEnv* env, jclass, jint index, jstring jPatch) {
+    auto& mgr = MultiBotManager::Get();
+    auto& bots = mgr.GetBots();
+    if (index < 0 || (size_t)index >= bots.size()) return;
+    BotAutomationConfig cur = bots[(size_t)index].automation;
+    if (bots[(size_t)index].runtime) {
+        std::lock_guard<std::mutex> lk(bots[(size_t)index].runtime->mu);
+        cur = bots[(size_t)index].runtime->automation;
+    }
+    BotAutomationConfig next = ApplyAutomationPatch(cur, Js(env, jPatch));
+    mgr.SetBotAutomation((size_t)index, next);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_setBotLuaScript(JNIEnv* env, jclass, jint index, jstring jScript) {
+    MultiBotManager::Get().SetBotLuaScript((size_t)index, Js(env, jScript));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_deepest_app_NativeBridge_runBotLua(JNIEnv* env, jclass, jint index, jstring jScript) {
+    bool ok = MultiBotManager::Get().RunBotLua((size_t)index, Js(env, jScript));
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_stopBotLua(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().StopBotLua((size_t)index);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_deepest_app_NativeBridge_validateToken(JNIEnv* env, jclass, jstring jToken) {
+    std::string err;
+    return ParseTokenInput(Js(env, jToken), err).has_value() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_generateGoogleLink(JNIEnv* env, jclass) {
+    GoogleLoginLink link = GenerateGoogleLoginLink();
+    std::string j = "{";
+    j += "\"url\":\"" + JsonEscapeStr(link.url) + "\",";
+    j += "\"rid\":\"" + JsonEscapeStr(link.rid) + "\",";
+    j += "\"wk\":\"" + JsonEscapeStr(link.wk) + "\",";
+    j += "\"mac\":\"" + JsonEscapeStr(link.mac) + "\",";
+    j += "\"error\":\"" + JsonEscapeStr(link.error) + "\"";
+    j += "}";
+    return JsOut(env, j);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_fetchGoogleValidate(JNIEnv* env, jclass, jstring jUrl, jstring jRid,
+                                                      jstring jWk) {
+    return JsOut(env, FetchGoogleValidate(Js(env, jUrl), Js(env, jRid), Js(env, jWk)));
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_saveBots(JNIEnv* env, jclass) {
+    std::string err;
+    bool ok = StoreSaveBots(&err);
+    std::string j = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"error\":\"" + JsonEscapeStr(err) + "\"}";
+    return JsOut(env, j);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_loadBots(JNIEnv* env, jclass) {
+    std::string err;
+    int loaded = StoreLoadBots(&err);
+    std::string j = "{\"loaded\":" + std::to_string(loaded) + ",\"error\":\"" + JsonEscapeStr(err) + "\"}";
+    return JsOut(env, j);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_setScreenSize(JNIEnv*, jclass, jint w, jint h) {
+    di::DiSetScreenSize(w, h);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_logBot(JNIEnv* env, jclass, jint index, jstring jMessage) {
+    auto& bots = MultiBotManager::Get().GetBots();
+    if (index < 0 || (size_t)index >= bots.size()) return;
+    if (bots[(size_t)index].runtime) bots[(size_t)index].runtime->Log(Js(env, jMessage));
+}
+
+namespace {
+void QueueItemDialog(jint index, jint itemId, jint count, bool trash) {
+    auto& bots = MultiBotManager::Get().GetBots();
+    if (index < 0 || (size_t)index >= bots.size()) return;
+    auto& rt = bots[(size_t)index].runtime;
+    if (!rt) return;
+    if (itemId <= 0) return;
+    if (count <= 0) count = 1;
+    if (count > 200) count = 200;
+    {
+        std::lock_guard<std::mutex> lk(rt->mu);
+        rt->pendingDialog = trash ? BotPendingDialog::Trash : BotPendingDialog::Drop;
+        rt->pendingItemId = static_cast<uint32_t>(itemId);
+        rt->pendingCount = static_cast<uint32_t>(count);
+    }
+    rt->QueueText(2, std::string("action|") + (trash ? "trash" : "drop") + "\n|itemID|" +
+                         std::to_string((int)itemId) + "\n");
+    rt->Log(std::string(trash ? "Trash " : "Drop ") + std::to_string((int)itemId) + " x" + std::to_string((int)count));
+}
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_dropItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
+    QueueItemDialog(index, itemId, count, false);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_trashItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
+    QueueItemDialog(index, itemId, count, true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_clearBotDebugLog(JNIEnv*, jclass, jint index) {
+    auto& mgr = MultiBotManager::Get();
+    auto& bots = mgr.GetBots();
+    if (index < 0 || static_cast<std::size_t>(index) >= bots.size()) return;
+    auto& bot = bots[static_cast<std::size_t>(index)];
+    if (bot.runtime) bot.runtime->ClearDebugLog();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_deepest_app_NativeBridge_itemDbQuery(JNIEnv* env, jclass, jstring jQuery, jint offset, jint limit) {
+    std::string q = Js(env, jQuery);
+    while (!q.empty() && ::isspace(static_cast<unsigned char>(q.front()))) q.erase(q.begin());
+    while (!q.empty() && ::isspace(static_cast<unsigned char>(q.back()))) q.pop_back();
+    int off = offset < 0 ? 0 : static_cast<int>(offset);
+    int lim = limit < 1 ? 1 : (limit > 1000 ? 1000 : static_cast<int>(limit));
+    std::vector<std::pair<uint32_t, std::string>> matches;
+    if (q.empty()) {
+        matches = di::ItemDbSearch("", 1000000);
+    } else {
+        matches = di::ItemDbSearch(q, 1000000);
+        bool numeric = true;
+        for (char c : q) if (c < '0' || c > '9') { numeric = false; break; }
+        if (numeric && q.size() <= 9) {
+            uint32_t id = static_cast<uint32_t>(strtoul(q.c_str(), nullptr, 10));
+            std::string nm;
+            if (di::ItemDbName(id, &nm)) {
+                bool dup = false;
+                for (const auto& m : matches) if (m.first == id) { dup = true; break; }
+                if (!dup) matches.insert(matches.begin(), { id, nm });
+            }
+        }
+    }
+    std::string out = "{\"total\":" + std::to_string(static_cast<int>(matches.size())) + ",\"items\":[";
+    for (int i = off; i < static_cast<int>(matches.size()) && i < off + lim; ++i) {
+        if (i > off) out += ",";
+        out += "{\"id\":" + std::to_string(matches[static_cast<size_t>(i)].first) + ",\"name\":\"" +
+               JsonEscapeStr(matches[static_cast<size_t>(i)].second) + "\"}";
+    }
+    out += "]}";
+    return JsOut(env, out);
+}
