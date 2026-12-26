@@ -61,8 +61,9 @@ bool StoreSaveBots(std::string* errOut) {
         I("rotationBreakDelayMs", a.rotationBreakDelayMs); I("rotationFloatDelayMs", a.rotationFloatDelayMs);
         I("rotationStaticDelayMs", a.rotationStaticDelayMs); I("rotationPnbDelayMs", a.rotationPnbDelayMs);
         I("rotationPlantDelayMs", a.rotationPlantDelayMs); I("rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+        I("rotationPunchDelayMs", a.rotationPunchDelayMs); I("rotationMaxBlock", a.rotationMaxBlock);
         I("rotationWidth", a.rotationWidth); I("rotationDirection", a.rotationDirection);
-        I("rotationHoldLimit", a.rotationHoldLimit); I("rotationSeedThreshold", a.rotationSeedThreshold);
+        I("rotationHoldLimit", a.rotationHoldLimit);
         B("rotationDropWTW", a.rotationDropWTW); I("rotationDropTileId", a.rotationDropTileId);
         I("rotationDoorBlockId", a.rotationDoorBlockId); I("rotationDoorDelayMs", a.rotationDoorDelayMs);
         I("rotationToDrop", a.rotationToDrop); I("rotationToGet", a.rotationToGet);
@@ -187,10 +188,11 @@ int StoreLoadBots(std::string* errOut) {
             a.rotationPnbDelayMs = gi("rotationPnbDelayMs", a.rotationPnbDelayMs);
             a.rotationPlantDelayMs = gi("rotationPlantDelayMs", a.rotationPlantDelayMs);
             a.rotationHarvestDelayMs = gi("rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+            a.rotationPunchDelayMs = gi("rotationPunchDelayMs", a.rotationPunchDelayMs);
+            a.rotationMaxBlock = gi("rotationMaxBlock", a.rotationMaxBlock);
             a.rotationWidth = gi("rotationWidth", a.rotationWidth);
             a.rotationDirection = gi("rotationDirection", a.rotationDirection);
             a.rotationHoldLimit = gi("rotationHoldLimit", a.rotationHoldLimit);
-            a.rotationSeedThreshold = gi("rotationSeedThreshold", a.rotationSeedThreshold);
             a.rotationDropWTW = gb("rotationDropWTW", a.rotationDropWTW);
             a.rotationDropTileId = gi("rotationDropTileId", a.rotationDropTileId);
             a.rotationDoorBlockId = gi("rotationDoorBlockId", a.rotationDoorBlockId);

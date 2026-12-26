@@ -31,13 +31,23 @@ This repository does not include a Gradle Wrapper (`gradlew`). Use Gradle 8.13 i
 - `minSdk`: 26
 - `targetSdk`: 35
 - `ndkVersion`: `27.0.12077973`
-- No external Gradle dependencies; the UI uses `android.*`.
+- No external Gradle dependencies for the base app; the UI uses `android.*`. The optional Discord SDK adds AndroidX `core`/`browser` only when its AAR is present.
 - Native library: `libdeepest.so` from `app/src/main/cpp/CMakeLists.txt`.
 - Vendored libraries:
   - `third_party/enet` — ENet from `https://github.com/northXD`
   - `third_party/lua54` — Lua 5.4 from `lua.org`
 
 `gradle.properties` pins `org.gradle.java.home` to Android Studio JBR (JDK 21).
+
+### Optional Discord Rich Presence
+
+Discord Rich Presence uses the proprietary **Discord Social SDK**, which is not committed to this repo. Without it the app still builds and runs; presence stays inert.
+
+1. Enable `Discord Social SDK` for application `1586342611034316901` in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Download the Android/C++ SDK and copy `discord_partner_sdk.aar` to `app/libs/discord_partner_sdk.aar` (gitignored).
+3. Rebuild. If the native cache already exists, run a clean build first.
+
+The application ID defaults to `1586342611034316901`; override it with `-Pdiscord.application.id=...` or `discord.application.id=...` in `local.properties`. When the AAR is present, the APK includes `libdiscord_partner_sdk.so`; otherwise only the no-op bridge is built. Diagnose with `adb logcat -s DiscordPresence`. Rich Presence requires the Discord Android app installed and signed in on the device.
 
 ## 3. Debug Build
 

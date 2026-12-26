@@ -98,6 +98,17 @@ public class AutomationScreen implements TabScreen {
         return v;
     }
 
+    private View panelHeader(String title) {
+        TextView t = Ui.bold(act, title.toUpperCase(Locale.US), Ui.MUTED, 10f);
+        t.setLetterSpacing(0.08f);
+        t.setBackgroundColor(Ui.INSET);
+        t.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+        LinearLayout.LayoutParams lp = Ui.matchWidth();
+        lp.bottomMargin = Ui.dp(7);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     private void push() {
         int idx = act.selectedBot();
         if (idx >= 0) {
@@ -139,11 +150,12 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildRotation() {
+
         contentCard.addView(Ui.toggleRow(act, "Enable Rotation", draft.rotationEnabled, v -> {
             draft.rotationEnabled = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
 
         EditText world = Ui.inputValue(act, "Rotation world|id", draft.rotationWorld);
         Ui.bindText(world, s -> {
@@ -151,65 +163,73 @@ public class AutomationScreen implements TabScreen {
             push();
         });
         contentCard.addView(Ui.fieldRow(act, "World", world, 62), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(6));
+
+        draft.rotationSeedId = clamp(draft.rotationSeedId, 1, 50000);
+        if (draft.rotationBlockId < 1 || draft.rotationBlockId != draft.rotationSeedId - 1) {
+            draft.rotationBlockId = Math.max(1, draft.rotationSeedId - 1);
+        }
 
         LinearLayout treeRow = Ui.row(act);
-        treeRow.addView(Ui.label(act, "Tree ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        treeRow.addView(Ui.label(act, "Tree = Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(82), ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView blockLabel = Ui.label(act, "Block: " + draft.rotationBlockId, Ui.TEXT_SECONDARY, 12f);
+        Ui.singleLine(blockLabel);
         EditText treeField = Ui.intFieldLabeled(act, "", draft.rotationSeedId, v -> {
-            draft.rotationSeedId = Math.max(1, Math.min(50000, v));
-            draft.rotationBlockId = Math.max(1, Math.min(50000, draft.rotationSeedId - 1));
-            draft.rotationHoldLimit = 200;
-            draft.rotationSeedThreshold = 100;
-            draft.rotationWidth = 1;
-            draft.rotationDirection = 0;
+            draft.rotationSeedId = clamp(v, 1, 50000);
+            draft.rotationBlockId = Math.max(1, draft.rotationSeedId - 1);
+            blockLabel.setText("Block: " + draft.rotationBlockId);
             push();
         });
         treeRow.addView(treeField, Ui.lp(Ui.dp(90), Ui.dp(32)));
-        TextView blockLabel = Ui.label(act, "Block: " + Math.max(1, draft.rotationSeedId - 1), Ui.TEXT_SECONDARY, 12f);
-        Ui.singleLine(blockLabel);
         LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bllp.leftMargin = Ui.dp(10);
         treeRow.addView(blockLabel, bllp);
         contentCard.addView(treeRow, Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(6));
 
-        draft.rotationBlockId = clamp(draft.rotationSeedId - 1, 1, 50000);
-        draft.rotationSeedId = clamp(draft.rotationSeedId, 1, 50000);
-        draft.rotationHoldLimit = 200;
-        draft.rotationSeedThreshold = 100;
-        draft.rotationWidth = 1;
-        draft.rotationDirection = 0;
+        EditText maxBlockField = Ui.intFieldLabeled(act, "", draft.rotationMaxBlock, v -> {
+            draft.rotationMaxBlock = clamp(v, 1, 5000);
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Max Block", maxBlockField, 82), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
 
-        LinearLayout delays = Ui.row(act);
-        delays.addView(delayField("Harvest Delay", draft.rotationHarvestDelayMs, 25, 5000, v -> {
-            draft.rotationHarvestDelayMs = clamp(v, 25, 5000);
+        contentCard.addView(panelHeader("Delays (ms)"));
+        draft.rotationBreakDelayMs = clamp(draft.rotationBreakDelayMs, 100, 1000);
+        draft.rotationPunchDelayMs = clamp(draft.rotationPunchDelayMs, 100, 1000);
+        draft.rotationHarvestDelayMs = clamp(draft.rotationHarvestDelayMs, 100, 1000);
+        draft.rotationPlantDelayMs = clamp(draft.rotationPlantDelayMs, 100, 1000);
+
+        LinearLayout delays1 = Ui.row(act);
+        delays1.addView(delaySlider("Break Delay", draft.rotationBreakDelayMs, v -> {
+            draft.rotationBreakDelayMs = clamp(v, 100, 1000);
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams p2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p2.leftMargin = Ui.dp(8);
-        delays.addView(delayField("PNB Delay", draft.rotationPnbDelayMs, 25, 5000, v -> {
-            draft.rotationPnbDelayMs = clamp(v, 25, 5000);
+        LinearLayout.LayoutParams d2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        d2.leftMargin = Ui.dp(10);
+        delays1.addView(delaySlider("Punch Delay", draft.rotationPunchDelayMs, v -> {
+            draft.rotationPunchDelayMs = clamp(v, 100, 1000);
             push();
-        }), p2);
-        LinearLayout.LayoutParams p3 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p3.leftMargin = Ui.dp(8);
-        delays.addView(delayField("Plant Delay", draft.rotationPlantDelayMs, 25, 5000, v -> {
-            draft.rotationPlantDelayMs = clamp(v, 25, 5000);
+        }), d2);
+        contentCard.addView(delays1, Ui.matchWidth());
+        contentCard.addView(spaceY(7));
+
+        LinearLayout delays2 = Ui.row(act);
+        delays2.addView(delaySlider("Harvest Delay", draft.rotationHarvestDelayMs, v -> {
+            draft.rotationHarvestDelayMs = clamp(v, 100, 1000);
             push();
-        }), p3);
-        contentCard.addView(delays, Ui.matchWidth());
-        contentCard.addView(spaceY(4));
-        contentCard.addView(Ui.hint(act, "Rotation: langsung warp ke world tujuan. Jika di BP ada block, PNB dulu sampai block habis, lalu plant semua seed di tile yang bisa ditanam sampai habis, lalu harvest. Block ID = Tree ID - 1."), Ui.matchWidth());
+        }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams d4 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        d4.leftMargin = Ui.dp(10);
+        delays2.addView(delaySlider("Plant Delay", draft.rotationPlantDelayMs, v -> {
+            draft.rotationPlantDelayMs = clamp(v, 100, 1000);
+            push();
+        }), d4);
+        contentCard.addView(delays2, Ui.matchWidth());
     }
 
-    private LinearLayout delayField(String label, int value, int min, int max, Ui.IntSink sink) {
-        LinearLayout box = Ui.col(act);
-        box.addView(Ui.label(act, label, Ui.TEXT_SECONDARY, 11.5f));
-        EditText e = Ui.intFieldLabeled(act, "", value, v -> sink.set(clamp(v, min, max)));
-        LinearLayout.LayoutParams lp = Ui.matchWidth();
-        lp.topMargin = Ui.dp(3);
-        box.addView(e, lp);
-        return box;
+    private LinearLayout delaySlider(String label, int value, Ui.IntSink sink) {
+        return Ui.labeledSeek(act, label, 100, 1000, clamp(value, 100, 1000), v -> sink.set(clamp(v, 100, 1000)));
     }
 
     private int clamp(int v, int lo, int hi) {
@@ -231,6 +251,7 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildPnb() {
+
         LinearLayout topToggles = Ui.row(act);
         topToggles.addView(compactToggle("PNB Loop", draft.autoFarm, v -> {
             draft.autoFarm = v;
@@ -249,8 +270,9 @@ public class AutomationScreen implements TabScreen {
             push();
         }), t3);
         contentCard.addView(topToggles, Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
 
+        contentCard.addView(panelHeader("Pattern & Actions"));
         LinearLayout mid = Ui.row(act);
         mid.setGravity(Gravity.TOP);
 
@@ -321,8 +343,9 @@ public class AutomationScreen implements TabScreen {
         sideCol.addView(itemRow, irlp);
         mid.addView(sideCol, sclp);
         contentCard.addView(mid, Ui.matchWidth());
-        contentCard.addView(spaceY(4));
+        contentCard.addView(spaceY(8));
 
+        contentCard.addView(panelHeader("Delays & Radius"));
         LinearLayout rowA = Ui.row(act);
         rowA.addView(Ui.labeledSeek(act, "Punch Delay ms", 50, 750, clamp(draft.punchDelayMs, 50, 750), v -> {
             draft.punchDelayMs = v;
@@ -335,6 +358,7 @@ public class AutomationScreen implements TabScreen {
             push();
         }), pa);
         contentCard.addView(rowA, Ui.matchWidth());
+        contentCard.addView(spaceY(5));
 
         LinearLayout rowB = Ui.row(act);
         rowB.addView(Ui.labeledSeek(act, "Collect Radius", 1, 20, clamp(draft.collectRadius, 1, 20), v -> {
@@ -388,19 +412,21 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildBfId() {
+
         contentCard.addView(Ui.toggleRow(act, "Enable BF ID", draft.bfIdEnabled, v -> {
             draft.bfIdEnabled = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
 
+        contentCard.addView(panelHeader("Target & Source"));
         EditText world = Ui.inputValue(act, "WORLD tujuan", draft.bfIdWorld);
         Ui.bindText(world, s -> {
             draft.bfIdWorld = s.trim();
             push();
         });
         contentCard.addView(Ui.fieldRow(act, "World", world, 62), Ui.matchWidth());
-        contentCard.addView(spaceY(4));
+        contentCard.addView(spaceY(6));
 
         EditText webhook = Ui.inputValue(act, "https://discord.com/api/webhooks/...", draft.bfIdWebhook);
         Ui.bindText(webhook, s -> {
@@ -408,7 +434,7 @@ public class AutomationScreen implements TabScreen {
             push();
         });
         contentCard.addView(Ui.fieldRow(act, "Webhook", webhook, 62), Ui.matchWidth());
-        contentCard.addView(spaceY(4));
+        contentCard.addView(spaceY(6));
 
         EditText wordlist = Ui.inputValue(act, "URL wordlist (kosong = default)", draft.bfIdWordlist);
         Ui.bindText(wordlist, s -> {
@@ -416,25 +442,29 @@ public class AutomationScreen implements TabScreen {
             push();
         });
         contentCard.addView(Ui.fieldRow(act, "Wordlist", wordlist, 62), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
 
+        contentCard.addView(panelHeader("Status"));
         bfStatusView = Ui.text(act, "Status: idle", 11.5f, Ui.TEXT_SECONDARY, false);
+        bfStatusView.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER_SOFT, 1f));
+        bfStatusView.setPadding(Ui.dp(9), Ui.dp(7), Ui.dp(9), Ui.dp(7));
         contentCard.addView(bfStatusView, Ui.matchWidth());
-        contentCard.addView(spaceY(4));
-        contentCard.addView(Ui.hint(act, "BF ID: wordlist diambil dari URL / file (split koma/baris), bot request join WORLD|id satu per satu. ID yang ketemu langsung dikirim ke webhook dan bot lanjut ke ID berikutnya (tidak berhenti). Kosongkan Wordlist untuk pakai wordlist default (bf-id.lua)."), Ui.matchWidth());
     }
 
     private void buildSpam() {
+
         contentCard.addView(Ui.toggleRow(act, "Enable Spam", draft.spamEnabled, v -> {
             draft.spamEnabled = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(6));
         contentCard.addView(Ui.labeledSeek(act, "Spam Delay ms", 200, 10000, clamp(draft.spamDelayMs, 200, 10000), v -> {
             draft.spamDelayMs = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
+
+        contentCard.addView(panelHeader("Messages"));
         String[] spamTexts = {draft.spamText1, draft.spamText2, draft.spamText3, draft.spamText4};
         for (int i = 0; i < 4; ++i) {
             final int slot = i;
@@ -448,9 +478,8 @@ public class AutomationScreen implements TabScreen {
                 push();
             });
             contentCard.addView(Ui.fieldRow(act, "Text " + (i + 1), e, 52), Ui.matchWidth());
-            contentCard.addView(spaceY(4));
+            contentCard.addView(spaceY(6));
         }
-        contentCard.addView(Ui.hint(act, "Pesan dikirim berurutan Text 1 -> Text 4. Slot yang kosong dilewati."), Ui.matchWidth());
     }
 
     @Override

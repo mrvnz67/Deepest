@@ -167,16 +167,17 @@ struct BotAutomationConfig {
     int rotationSeedId = 3;
     int rotationHits = 3;
     int rotationPlaceDelayMs = 200;
-    int rotationBreakDelayMs = 200;
+    int rotationBreakDelayMs = 100;
     int rotationFloatDelayMs = 500;
     int rotationStaticDelayMs = 100;
     int rotationPnbDelayMs = 100;
     int rotationPlantDelayMs = 120;
     int rotationHarvestDelayMs = 150;
+    int rotationPunchDelayMs = 120;
+    int rotationMaxBlock = 150;
     int rotationWidth = 1;
     int rotationDirection = 0;
     int rotationHoldLimit = 150;
-    int rotationSeedThreshold = 40;
     bool rotationDropWTW = false;
     int rotationDropTileId = 340;
     int rotationDoorBlockId = 12;
@@ -231,6 +232,7 @@ struct BotRuntime {
     int ping = 0;
     bool inWorld = false;
     std::string playtime;
+    int level = 0;
     std::vector<std::string> logs;
 
     std::mutex debugMu;

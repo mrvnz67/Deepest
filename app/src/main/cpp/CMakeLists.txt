@@ -54,6 +54,15 @@ set(LUA_SRC
     ${LUA_DIR}/lzio.c
 )
 
+if(DISCORD_SDK_ENABLED)
+    message(STATUS "Deepest: Discord Social SDK enabled, building rich presence bridge")
+    find_package(discord_partner_sdk REQUIRED CONFIG)
+    set(DISCORD_PRESENCE_SRC discord_presence.cpp)
+else()
+    message(STATUS "Deepest: Discord Social SDK disabled, building no-op presence bridge")
+    set(DISCORD_PRESENCE_SRC discord_presence_stub.cpp)
+endif()
+
 add_library(deepest SHARED
     jni_bridge.cpp
     jni_util.cpp
@@ -65,6 +74,7 @@ add_library(deepest SHARED
     multibot_manager.cpp
     bot_engine.cpp
     bot_store.cpp
+    ${DISCORD_PRESENCE_SRC}
     ${ENET_SRC}
     ${LUA_SRC}
 )
@@ -85,3 +95,7 @@ target_compile_options(deepest PRIVATE
 )
 
 target_link_libraries(deepest PRIVATE log c++_static c++abi)
+
+if(DISCORD_SDK_ENABLED)
+    target_link_libraries(deepest PRIVATE discord_partner_sdk::discord_partner_sdk)
+endif()

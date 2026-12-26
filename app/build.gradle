@@ -2,6 +2,25 @@ plugins {
     id 'com.android.application'
 }
 
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def rawDiscordId = (project.findProperty('discord.application.id')
+        ?: localProperties.getProperty('discord.application.id')
+        ?: '1586342611034316901').toString().trim()
+def parsedDiscordId = 0L
+try {
+    parsedDiscordId = Long.parseLong(rawDiscordId)
+} catch (NumberFormatException ignored) {}
+if (parsedDiscordId < 0L) parsedDiscordId = 0L
+def discordSdkAar = file('libs/discord_partner_sdk.aar')
+def discordSdkEnabled = parsedDiscordId > 0L && discordSdkAar.exists()
+if (parsedDiscordId > 0L && !discordSdkAar.exists()) {
+    logger.warn('Discord application ID configured but app/libs/discord_partner_sdk.aar is missing; building without Discord Rich Presence')
+}
+
 android {
     namespace 'com.deepest.app'
     compileSdk 36
@@ -21,8 +40,15 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++20 -O2'
+                arguments "-DDISCORD_SDK_ENABLED=${discordSdkEnabled}"
             }
         }
+        buildConfigField 'long', 'DISCORD_APPLICATION_ID', "${parsedDiscordId}L"
+    }
+
+    buildFeatures {
+        prefab true
+        buildConfig true
     }
 
     externalNativeBuild {
@@ -52,5 +78,13 @@ android {
         jniLibs {
             useLegacyPackaging false
         }
+    }
+}
+
+dependencies {
+    if (discordSdkEnabled) {
+        implementation files(discordSdkAar)
+        implementation 'androidx.core:core:1.13.1'
+        implementation 'androidx.browser:browser:1.8.0'
     }
 }

@@ -452,6 +452,13 @@ bool ReadTileString(const std::uint8_t* data, std::size_t len, std::size_t& o, s
     return true;
 }
 
+bool TreeInfoReady(std::uint16_t fg, int growth)
+{
+    di::ItemInfoFull fi{};
+    if (!di::ItemDbInfo(fg, &fi) || fi.GrowTime == 0) return false;
+    return growth >= 0 && static_cast<std::uint32_t>(growth) >= fi.GrowTime;
+}
+
 bool ParseTileExtraInfo(const std::uint8_t* data, std::size_t len, std::size_t& o,
                         std::uint16_t fg, std::uint16_t version, BotTileExtraInfo& info)
 {
@@ -503,8 +510,9 @@ bool ParseTileExtraInfo(const std::uint8_t* data, std::size_t len, std::size_t& 
         std::memcpy(&age, data + o, 4);
         info.type = 4;
         info.growth = static_cast<int>(age);
-        info.flags = data[o + 4];
-        info.ready = info.flags > 0;
+        info.fruitCount = data[o + 4];
+        info.flags = info.fruitCount;
+        info.ready = TreeInfoReady(fg, info.growth);
         o += 5;
         return true;
     }
@@ -566,16 +574,11 @@ bool ParseMapData(const std::vector<std::uint8_t>& extra, int& outW, int& outH, 
             o += 2;
         }
         if ((flag & 0x01) || TileNeedsExtra(fg)) {
-            bool ready = false;
-            if ((flag & 0x01) && o < len && data[o] == 4 && o + 6 <= len) {
-                ready = data[o + 5] > 0;
-            }
-            outFlags[idx] = static_cast<std::uint16_t>(ready ? (flag | 0x40) : (flag & ~0x40));
             BotTileExtraInfo info{};
-            if ((flag & 0x01) || TileNeedsExtra(fg)) {
-                if (!ParseTileExtraInfo(data, len, o, fg, version, info)) return false;
-                outExtras[static_cast<int>(idx)] = std::move(info);
-            }
+            if (!ParseTileExtraInfo(data, len, o, fg, version, info)) return false;
+            bool ready = info.type == 4 && info.ready;
+            outFlags[idx] = static_cast<std::uint16_t>(ready ? (flag | 0x40) : (flag & ~0x40));
+            outExtras[static_cast<int>(idx)] = std::move(info);
         }
         (void)parent;
     }
@@ -683,6 +686,29 @@ std::string ParsePlaytimeFromDialog(const std::string& markup)
     }
     return out;
 }
+
+int ParseLevelFromDialog(const std::string& markup)
+{
+    std::size_t pos = 0;
+    while (pos <= markup.size()) {
+        std::size_t end = markup.find('\n', pos);
+        if (end == std::string::npos) end = markup.size();
+        std::string line = markup.substr(pos, end - pos);
+        if (line.rfind("add_player_info|", 0) == 0) {
+            auto parts = SplitPipeValues(line);
+            if (parts.size() > 2) {
+                std::string lv = Trim(parts[2]);
+                if (!lv.empty() && lv.size() <= 5 &&
+                    std::all_of(lv.begin(), lv.end(), [](unsigned char c) { return std::isdigit(c); })) {
+                    return std::stoi(lv);
+                }
+            }
+        }
+        if (end == markup.size()) break;
+        pos = end + 1;
+    }
+    return 0;
+}
 bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std::string& initialWorld) {
     std::string connectHost = login.server.server;
     std::uint16_t connectPort = 0;
@@ -727,6 +753,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
     };
     BfIdState bf;
     bool bfActive = false;
+    bool invSynced = false;
     auto bfSetRuntime = [&](const std::string& status, int attempts, int found, const std::string& lastFound) {
         std::lock_guard<std::mutex> lk(runtime.mu);
         runtime.bfStatus = status;
@@ -779,6 +806,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int localTileX = 0, localTileY = 0;
         float posPx = 0.0f, posPy = 0.0f;
         bool hasPos = false;
+        bool rotPosFresh = true;
         bool farmHave[25] = {};
         int farmX[25] = {};
         int farmY[25] = {};
@@ -791,39 +819,34 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t lastCollectDiagMs = 0;
         std::uint64_t spamNextMs = 0;
         int spamIndex = 0;
-        int rotState = 0;
-        int rotPhase = 0;
-        int rotHitIndex = 0;
-        int rotPnbPhase = 0;
-        int rotPnbTx = 0, rotPnbTy = 0;
-        bool rotPnbPlaced = false;
-        std::uint64_t rotPnbPlacedAt = 0;
-        bool rotBooted = false;
-        int rotPlaceFails = 0;
+        enum class RotState { Init, Warp, Sync, CheckBp, PutBreak, Plant, Harvest, Recovery, Idle };
+        enum class RotAction { None, Move, PlaceBlock, BreakBlock, PlantSeed, HarvestTree };
+        enum class RotActStatus { Idle, Pending, Confirmed, Failed, Timeout };
+        RotState rotState = RotState::Init;
+        RotAction rotAction = RotAction::None;
+        RotActStatus rotActStatus = RotActStatus::Idle;
+        int rotActionItem = 0;
+        int rotActionAttempts = 0;
+        std::uint64_t rotActionAt = 0;
+        std::uint64_t rotActionDeadline = 0;
+        std::uint64_t rotGen = 0;
+        std::uint64_t rotActionGen = 0;
+        std::uint64_t rotStateAt = 0;
+        std::uint64_t rotNextAt = 0;
         std::uint64_t rotLastIdleLog = 0;
+        std::uint64_t rotPendingSince = 0;
+        int rotTargetX = -1, rotTargetY = -1;
+        int rotStandX = -1, rotStandY = -1;
+        int rotTx = -1, rotTy = -1;
+        int rotWarpTries = 0;
+        bool rotEnabledPrev = false;
+        bool rotMapPending = false;
+        std::string rotPendingWorld;
+        std::string rotPendingId;
+        std::unordered_map<int, std::uint64_t> rotSkipUntil;
         std::uint64_t autoLeaveNextMs = 0;
         int playtimeWrenchTries = 0;
         std::uint64_t playtimeWrenchNextMs = 0;
-        int rotDropStage = 0;
-        bool rotWorldReady = false;
-        bool rotEnabledPrev = false;
-        bool rotStartMoved = false;
-        bool rotWaitFlag = false;
-        bool rotStorageActive = false;
-        bool rotStorageUseDoor = false;
-        bool rotStorageWarped = false;
-        std::string rotPendingWorld;
-        std::string rotPendingId;
-        bool rotStartWarp = false;
-        bool invSynced = false;
-        std::string rotHomeWorld;
-        int rotDropItemId = 0;
-        std::uint64_t rotWaitUntil = 0;
-        int rotTargetX = 0, rotTargetY = 0;
-        int rotStandX = 0, rotStandY = 0;
-        bool rotTargetValid = false;
-        std::uint64_t rotCollectDeadline = 0;
-        std::uint64_t rotPendingSince = 0;
         bool mvMoving = false;
         int mvSteps = 0;
         std::uint64_t mvNextMs = 0;
@@ -835,7 +858,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             std::uint64_t deadline = 0;
         };
         std::vector<PendingPlace> pendingPlaces;
-        std::unordered_map<std::uint32_t, std::pair<int, int>> pendingCollected;
+        struct PendingCollect {
+            int itemId = 0;
+            int amount = 0;
+            std::uint64_t deadline = 0;
+        };
+        std::unordered_map<std::uint32_t, PendingCollect> pendingCollected;
         auto nowMs = []() -> std::uint64_t {
             return static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
@@ -992,6 +1020,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             auto it = inventoryCounts.find(id);
             return it == inventoryCounts.end() ? 0 : it->second;
         };
+        auto itemStackCap = [](int id) -> int {
+            di::ItemInfoFull fi{};
+            if (di::ItemDbInfo(static_cast<uint32_t>(id), &fi) && fi.MaxAmount > 0) return fi.MaxAmount;
+            return 200;
+        };
         auto syncInventory = [&]() {
             std::lock_guard<std::mutex> lk(runtime.mu);
             runtime.inventory = inventoryCounts;
@@ -1039,19 +1072,22 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         };
         auto applyTileBytes = [&](int tx, int ty, const std::uint8_t* data, std::size_t len, bool hasFlags) {
             if (worldW <= 0 || worldH <= 0 || tx < 0 || ty < 0 || tx >= worldW || ty >= worldH || len < 2) return;
+            int prevFg = getLocalTileId(tx, ty);
             std::uint16_t fg = 0, bg = 0, flag = 0;
             std::memcpy(&fg, data, 2);
             if (len >= 4) std::memcpy(&bg, data + 2, 2);
+            BotTileExtraInfo info{};
+            bool hasInfo = false;
             if (hasFlags) {
                 if (len >= 8) {
                     std::memcpy(&flag, data + 6, 2);
-                    bool ready = false;
                     if (flag & 0x0001) {
                         std::size_t eo = 8;
                         if (flag & 0x0002) eo += 2;
-                        ready = (eo + 6 <= len && data[eo] == 4 && data[eo + 5] > 0);
+                        hasInfo = ParseTileExtraInfo(data, len, eo, fg,
+                                                     static_cast<std::uint16_t>(worldVersion), info);
                     }
-                    if (ready) flag |= 0x40;
+                    if (hasInfo && info.type == 4 && info.ready) flag |= 0x40;
                     else flag &= static_cast<std::uint16_t>(~0x40);
                 } else {
                     flag = static_cast<std::uint16_t>(getLocalTileFlag(tx, ty)) &
@@ -1059,25 +1095,17 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
             } else {
                 flag = static_cast<std::uint16_t>(getLocalTileFlag(tx, ty));
-                if (fg == 0) flag = 0;
+                if (fg == 0 || prevFg != (int)fg) flag = 0;
             }
-            int prevFg = getLocalTileId(tx, ty);
             if (len >= 4) setLocalTileBg(tx, ty, bg);
             setLocalTileState(tx, ty, fg, flag);
             confirmPlace(tx, ty, fg, bg);
             int idx = ty * worldW + tx;
-            BotTileExtraInfo info{};
-            bool hasInfo = false;
-            if (hasFlags && len >= 8 && flag & 0x0001) {
-                std::size_t eo = 8;
-                if (flag & 0x0002) eo += 2;
-                hasInfo = ParseTileExtraInfo(data, len, eo, fg, static_cast<std::uint16_t>(worldVersion), info);
-            }
             if (hasInfo) {
                 tileExtras[idx] = info;
                 std::lock_guard<std::mutex> lk(runtime.mu);
                 runtime.tileExtras[idx] = info;
-            } else if (fg == 0 || prevFg != (int)fg) {
+            } else if (hasFlags || fg == 0 || prevFg != (int)fg) {
                 tileExtras.erase(idx);
                 std::lock_guard<std::mutex> lk(runtime.mu);
                 runtime.tileExtras.erase(idx);
@@ -1086,22 +1114,15 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         // Rotation movement: path finder ported from Deepinternal (game.cpp
         // FindTilePath / FindTileRoute / PathFindDestination). Routes are computed
         // with A*, then walked one tile per State packet (same as the real client).
-        int rotWalkGoalX = -1, rotWalkGoalY = -1;
-        bool rotMoving = false;
-        int rotWalkSteps = 0;
-        std::uint64_t rotWalkNextMs = 0;
-        std::uint64_t rotWalkArriveDelay = 0;
-        std::uint64_t rotWalkStepMs = 150;
-        std::deque<std::pair<int, int>> rotRoute;
         std::deque<std::pair<int, int>> rotTpQueue;
         std::uint64_t rotTpNextMs = 0;
-        std::uint64_t rotTpArriveDelay = 0;
         auto rotSendStateStep = [&](int nx, int ny, bool facingLeft) {
             localTileX = nx;
             localTileY = ny;
             posPx = static_cast<float>(nx) * 32.0f;
             posPy = static_cast<float>(ny) * 32.0f;
             hasPos = true;
+            rotPosFresh = true;
             GameUpdatePacket st{};
             st.packetType = static_cast<std::uint8_t>(GamePacketType::State);
             st.netId = selfNetId != 0 ? selfNetId : 0xFFFFFFFFu;
@@ -1247,47 +1268,36 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (!out.empty() && blocked(tx, ty)) out.pop_back();
             return true;
         };
-        // Returns 1 = teleport route queued, 0 = already at destination, -1 = unreachable.
-        // Ported from Deepinternal gtaction.cpp PathFinderTp: A* route (FindTileRoute),
-        // then TeleportToTile along route[0], route[8], route[16]... and the final tile.
-        auto rotStartWalk = [&](int tx, int ty, std::uint64_t afterDelayMs, std::uint64_t now) -> int {
-            rotRoute.clear();
+        // Returns 1 = route queued, 0 = already there, -1 = unreachable. force resends
+        // the final state once so a dropped position packet can be confirmed.
+        auto rotStartWalk = [&](int tx, int ty, bool force, std::uint64_t now) -> int {
             rotTpQueue.clear();
-            rotWalkGoalX = tx;
-            rotWalkGoalY = ty;
-            rotWalkSteps = 0;
-            if (worldW <= 0 || worldH <= 0 || tx < 0 || ty < 0 || tx >= worldW || ty >= worldH) {
-                rotMoving = false;
-                rotWaitUntil = now + 300;
-                return -1;
-            }
+            if (worldW <= 0 || worldH <= 0 || tx < 0 || ty < 0 || tx >= worldW || ty >= worldH) return -1;
             if (localTileX == tx && localTileY == ty) {
-                rotMoving = false;
-                rotWaitUntil = now + afterDelayMs;
-                return 0;
+                if (!force) return 0;
+                rotTpQueue.push_back({ tx, ty });
+                rotTpNextMs = now;
+                return 1;
             }
             std::vector<std::pair<int, int>> route;
             if (!rotFindRoute(tx, ty, route)) {
-                rotMoving = false;
                 runtime.Log("Rot: no path to (" + std::to_string(tx) + "," + std::to_string(ty) +
                             ") from (" + std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
-                rotWaitUntil = now + 200;
                 return -1;
             }
             if (route.empty()) {
-                rotMoving = false;
-                rotWaitUntil = now + afterDelayMs;
-                return 0;
+                if (!force) return 0;
+                rotTpQueue.push_back({ tx, ty });
+                rotTpNextMs = now;
+                return 1;
             }
             std::pair<int, int> last = route.back();
             for (std::size_t i = 0; i < route.size(); i += 8) {
                 if (rotTpQueue.empty() || rotTpQueue.back() != route[i]) rotTpQueue.push_back(route[i]);
             }
             if (rotTpQueue.empty() || rotTpQueue.back() != last) rotTpQueue.push_back(last);
-            rotTpArriveDelay = afterDelayMs;
             rotTpNextMs = now;
-            rotMoving = false;
-            runtime.Log("Rot: tp path (" + std::to_string(localTileX) + "," + std::to_string(localTileY) +
+            runtime.Log("Rot: path (" + std::to_string(localTileX) + "," + std::to_string(localTileY) +
                         ") -> (" + std::to_string(tx) + "," + std::to_string(ty) + ") steps=" +
                         std::to_string(route.size()) + " hops=" + std::to_string(rotTpQueue.size()));
             return 1;
@@ -1322,12 +1332,32 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         auto rotSendText = [&](const std::string& text) {
             if (peer) client.Send(peer, MakeTextPacket(text), true);
         };
-        auto rotCollect = [&](int limit, int filter1, int filter2) -> bool {
-            std::vector<std::uint32_t> taken;
-            for (const auto& d : drops) {
+        auto rotationAutoCollect = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
+                                       std::uint64_t now, bool force) -> bool {
+            if ((!force && !cfg.autoCollect) || !hasPos || drops.empty()) return false;
+            int delay = std::clamp(cfg.collectDelayMs, 50, 1000);
+            if (now - lastCollectMs < static_cast<std::uint64_t>(delay)) return false;
+            lastCollectMs = now;
+            std::vector<BotDrop> snap = drops;
+            const int R = force ? 5 : std::clamp(cfg.collectRadius, 1, 30);
+            float rPx = static_cast<float>(R) * 32.0f;
+            float botX = posPx;
+            float botY = posPy;
+            int sent = 0, inRange = 0;
+            float nearestDist = 1e30f;
+            std::vector<std::uint32_t> done;
+            for (const auto& d : snap) {
                 if (!d.hasPos) continue;
-                if (filter1 > 0 && d.itemId != filter1 && d.itemId != filter2) continue;
-                if (limit > 0 && static_cast<int>(taken.size()) >= limit) break;
+                if (pendingCollected.count(d.netId)) continue;
+                if (cfg.antiTakeGems && d.itemId == 112) continue;
+                if (std::find(cantTake.begin(), cantTake.end(), d.itemId) != cantTake.end()) continue;
+                float dx = std::fabs(botX - d.px);
+                float dy = std::fabs(botY - d.py);
+                float distTiles = std::max(dx, dy) / 32.0f;
+                if (distTiles < nearestDist) nearestDist = distTiles;
+                // Rotation collect follows the reference: every tracked world object drop.
+                if (!force && (dx > rPx || dy > rPx)) continue;
+                ++inRange;
                 GameUpdatePacket cp{};
                 cp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateObjectRequest);
                 cp.netId = 0xFFFFFFFFu;
@@ -1335,18 +1365,29 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 cp.value = d.netId;
                 cp.vectorX = d.px;
                 cp.vectorY = d.py;
-                cp.intX = d.x;
-                cp.intY = d.y;
+                cp.intX = static_cast<int>(d.px / 32.0f);
+                cp.intY = static_cast<int>(d.py / 32.0f);
                 sendGame(cp);
-                pendingCollected[d.netId] = { d.itemId, d.amount };
-                taken.push_back(d.netId);
+                pendingCollected[d.netId] = { d.itemId, d.amount, now + 3000 };
+                done.push_back(d.netId);
+                ++sent;
             }
-            if (taken.empty()) return false;
-            drops.erase(std::remove_if(drops.begin(), drops.end(), [&](const BotDrop& d) {
-                return std::find(taken.begin(), taken.end(), d.netId) != taken.end();
-            }), drops.end());
-            syncDrops();
-            return true;
+            if (sent > 0) {
+                drops.erase(std::remove_if(drops.begin(), drops.end(),
+                    [&](const BotDrop& d) {
+                        return std::find(done.begin(), done.end(), d.netId) != done.end();
+                    }), drops.end());
+                syncDrops();
+                runtime.Log(std::string(force ? "Collect (rotation): " : "Collect: ") + std::to_string(sent) +
+                            "/" + std::to_string(inRange) + " radius " + std::to_string(R) + " tiles at (" +
+                            std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
+            } else if (now - lastCollectDiagMs >= 2000) {
+                lastCollectDiagMs = now;
+                runtime.Log("Collect: 0 in radius " + std::to_string(R) + " tiles (" +
+                            std::to_string(snap.size()) + " tracked, nearest " +
+                            std::to_string(nearestDist) + " tiles)");
+            }
+            return sent > 0;
         };
         auto rotSplitWorld = [](const std::string& value, std::string& world, std::string& id) {
             std::string t = Trim(value);
@@ -1376,39 +1417,6 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             runtime.Log("Rotation warp: " + request);
             return true;
         };
-        auto rotScanTile = [&](int fg, int& ox, int& oy) -> bool {
-            if (worldW <= 0 || worldH <= 0) return false;
-            for (int y = 0; y < worldH; ++y) {
-                for (int x = 0; x < worldW; ++x) {
-                    std::size_t idx = static_cast<std::size_t>(y) * static_cast<std::size_t>(worldW) + static_cast<std::size_t>(x);
-                    if (idx < tiles.size() && tiles[idx] == fg) { ox = x; oy = y; return true; }
-                }
-            }
-            return false;
-        };
-        auto rotScanReady = [&](int fg, int& ox, int& oy) -> bool {
-            if (worldW <= 0 || worldH <= 0) return false;
-            for (int y = 0; y < worldH; ++y) {
-                for (int x = 0; x < worldW; ++x) {
-                    std::size_t idx = static_cast<std::size_t>(y) * static_cast<std::size_t>(worldW) + static_cast<std::size_t>(x);
-                    if (idx < tiles.size() && tiles[idx] == fg && (getLocalTileFlag(x, y) & 0x40)) { ox = x; oy = y; return true; }
-                }
-            }
-            return false;
-        };
-        auto rotHasPlantable = [&]() -> bool {
-            int maxX = std::min(98, worldW - 1);
-            int maxY = std::min(52, worldH - 2);
-            if (worldW <= 0 || worldH <= 1 || maxX < 0 || maxY < 0) return false;
-            for (int y = 0; y <= maxY; ++y) {
-                for (int x = 0; x <= maxX; ++x) {
-                    int fg = getLocalTileId(x, y);
-                    int below = getLocalTileId(x, y + 1);
-                    if (fg == 0 && below != 0 && (below % 2) == 0) return true;
-                }
-            }
-            return false;
-        };
         auto rotZigzagScan = [&](auto&& visit) {
             for (int y = 0; y < worldH; ++y) {
                 bool reverse = (y & 1) != 0;
@@ -1418,474 +1426,738 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
             }
         };
+        auto rotReadyAt = [&](int x, int y, int seedId) -> bool {
+            if (getLocalTileId(x, y) != seedId) return false;
+            int idx = y * worldW + x;
+            auto it = tileExtras.find(idx);
+            return it != tileExtras.end() && it->second.type == 4 && it->second.ready;
+        };
+        auto rotStateName = [](RotState s) -> const char* {
+            switch (s) {
+                case RotState::Init: return "INITIALIZE";
+                case RotState::Warp: return "WARP";
+                case RotState::Sync: return "SYNC";
+                case RotState::CheckBp: return "CHECK_BP";
+                case RotState::PutBreak: return "PUTBREAK";
+                case RotState::Plant: return "PLANT";
+                case RotState::Harvest: return "HARVEST";
+                case RotState::Recovery: return "RECOVERY";
+                case RotState::Idle: return "IDLE";
+            }
+            return "?";
+        };
+        auto rotActionName = [](RotAction a) -> const char* {
+            switch (a) {
+                case RotAction::None: return "none";
+                case RotAction::Move: return "move";
+                case RotAction::PlaceBlock: return "place_block";
+                case RotAction::BreakBlock: return "punch";
+                case RotAction::PlantSeed: return "plant_seed";
+                case RotAction::HarvestTree: return "harvest_tree";
+            }
+            return "?";
+        };
         auto rotResetCycle = [&]() {
-            rotState = 0;
-            rotPhase = 0;
-            rotHitIndex = 0;
-            rotPnbPhase = 0;
-            rotPnbPlaced = false;
-            rotPnbPlacedAt = 0;
-            rotBooted = false;
-            rotPlaceFails = 0;
-            rotLastIdleLog = 0;
-            rotDropStage = 0;
-            rotTargetValid = false;
+            ++rotGen;
+            rotState = RotState::Idle;
+            rotAction = RotAction::None;
+            rotActStatus = RotActStatus::Idle;
+            rotActionGen = rotGen;
+            rotActionItem = 0;
+            rotActionAttempts = 0;
+            rotActionAt = 0;
+            rotActionDeadline = 0;
+            rotStateAt = 0;
+            rotNextAt = 0;
+            rotPendingSince = 0;
+            rotTargetX = rotTargetY = rotStandX = rotStandY = rotTx = rotTy = -1;
+            rotWarpTries = 0;
             rotPendingWorld.clear();
             rotPendingId.clear();
-            rotPendingSince = 0;
+            rotSkipUntil.clear();
             rotTpQueue.clear();
-            rotMoving = false;
-            rotRoute.clear();
+            rotLastIdleLog = 0;
         };
-        std::unordered_map<int, std::uint64_t> rotSkipUntil;
-        auto rotationTick = [&](const BotAutomationConfig& cfg, std::uint64_t now) {
+        auto rotOnMapLoaded = [&]() {
+            rotMapPending = true;
+        };
+        auto rotationTick = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake, std::uint64_t now) {
             if (!cfg.rotationEnabled || cfg.bfIdEnabled) {
+                rotMapPending = false;
                 if (rotEnabledPrev) {
                     rotEnabledPrev = false;
                     rotResetCycle();
-                    rotStartMoved = false;
-                    rotWaitUntil = 0;
+                    runtime.Log("Rot: disabled");
                 }
                 return;
             }
             if (!rotEnabledPrev) {
                 rotEnabledPrev = true;
                 rotResetCycle();
-                rotStartMoved = false;
-                rotWaitUntil = 0;
-                rotStartWarp = true;
+                rotState = RotState::Init;
+                rotNextAt = 0;
+                runtime.Log("Rot: enabled");
             }
-            if (!rotTpQueue.empty()) {
-                if (now < rotTpNextMs) return;
-                auto p = rotTpQueue.front();
-                rotTpQueue.pop_front();
-                float wx = static_cast<float>(p.first) * 32.0f + 6.0f;
-                float wy = static_cast<float>(p.second) * 32.0f + 2.0f;
-                localTileX = p.first;
-                localTileY = p.second;
-                posPx = wx;
-                posPy = wy;
-                hasPos = true;
-                GameUpdatePacket st{};
-                st.packetType = static_cast<std::uint8_t>(GamePacketType::State);
-                st.netId = 0xFFFFFFFFu;
-                st.vectorX = wx;
-                st.vectorY = wy;
-                st.vectorX2 = wx;
-                st.vectorY2 = wy;
-                st.intX = -1;
-                st.intY = -1;
-                sendGame(st);
-                storeRuntimePos();
-                runtime.Log("Rot: tp (" + std::to_string(p.first) + "," + std::to_string(p.second) + ")");
-                rotTpNextMs = now + 15;
-                if (rotTpQueue.empty()) rotWaitUntil = now + rotTpArriveDelay;
-                return;
-            }
-            if (rotWaitUntil > now) return;
-            if (!rotPendingWorld.empty()) {
-                bool arrived = inWorld && rotMainName(worldName) == rotPendingWorld;
-                bool timedOut = rotPendingSince != 0 && now - rotPendingSince > 8000;
-                if (arrived || timedOut) {
-                    if (!arrived) runtime.Log("Rotation warp timeout: " + rotPendingWorld + " id=" + rotPendingId +
-                                              " (now in " + worldName + ")");
-                    else runtime.Log("Rotation warp arrived: " + worldName + " tile=(" + std::to_string(localTileX) +
-                                     "," + std::to_string(localTileY) + ")");
-                    rotPendingWorld.clear();
-                    rotPendingId.clear();
-                    rotPendingSince = 0;
-                    rotWaitUntil = now + (arrived ? 300 : 200);
+            if (rotMapPending) {
+                rotMapPending = false;
+                rotResetCycle();
+                if (rotEnabledPrev) {
+                    rotState = RotState::Sync;
+                    rotStateAt = now;
+                    runtime.Log("Rot: map loaded -> SYNC");
                 }
-                return;
             }
+            rotationAutoCollect(cfg, cantTake, now, true);
+
+            const int seedId = std::clamp(cfg.rotationSeedId, 1, 50000);
+            const int blockId = std::clamp(cfg.rotationBlockId, 1, 50000);
+            const int treeId = seedId;
+            const int maxBlock = std::max(0, cfg.rotationMaxBlock);
+            auto rotDelay = [](int ms) -> std::uint64_t {
+                return static_cast<std::uint64_t>(std::clamp(ms, 100, 1000));
+            };
+            const std::uint64_t breakDelay = rotDelay(cfg.rotationBreakDelayMs);
+            const std::uint64_t punchDelay = rotDelay(cfg.rotationPunchDelayMs);
+            const std::uint64_t harvestDelay = rotDelay(cfg.rotationHarvestDelayMs);
+            const std::uint64_t plantDelay = rotDelay(cfg.rotationPlantDelayMs);
+            const std::uint64_t tileTimeout = std::max<std::uint64_t>(
+                1200, std::max(std::max(breakDelay, punchDelay), std::max(harvestDelay, plantDelay)) * 4);
+            const std::uint64_t settleDelay = 3000;
+
             std::string mainName, mainId;
             rotSplitWorld(cfg.rotationWorld, mainName, mainId);
-            std::string mainNorm = NormalizeWorldName(mainName);
-            if (rotStartWarp) {
-                rotStartWarp = false;
-                if (!mainNorm.empty() && rotMainName(worldName) != mainNorm) {
-                    if (rotRequestWarpTo(cfg.rotationWorld)) rotWaitUntil = now + 150;
-                    return;
-                }
-            }
-            if (!mainNorm.empty() && rotMainName(worldName) != mainNorm) {
-                if (rotRequestWarpTo(cfg.rotationWorld)) rotWaitUntil = now + 100;
-                return;
-            }
-            rotHomeWorld = cfg.rotationWorld;
-            if (worldW <= 0 || worldH <= 0 || tiles.empty()) {
-                rotWaitUntil = now + 200;
-                return;
-            }
-            if (!rotStartMoved) {
-                rotStartMoved = true;
-                runtime.Log("Rot: start at (" + std::to_string(localTileX) + "," + std::to_string(localTileY) +
-                            ") tile=" + std::to_string(getLocalTileId(localTileX, localTileY)) +
-                            " world " + std::to_string(worldW) + "x" + std::to_string(worldH));
-            }
-            if (rotMoving) {
-                if (now < rotWalkNextMs) return;
-                if (rotRoute.empty()) {
-                    rotMoving = false;
-                    rotWaitUntil = now + rotWalkArriveDelay;
-                    return;
-                }
-                if (localTileX == rotWalkGoalX && localTileY == rotWalkGoalY) {
-                    rotMoving = false;
-                    rotRoute.clear();
-                    rotWaitUntil = now + rotWalkArriveDelay;
-                    return;
-                }
-                int stepX = rotRoute.front().first;
-                int stepY = rotRoute.front().second;
-                rotRoute.pop_front();
-                ++rotWalkSteps;
-                if (rotWalkSteps > 400) {
-                    rotMoving = false;
-                    rotRoute.clear();
-                    runtime.Log("Rot: walk too long, restarting from (" + std::to_string(localTileX) + "," +
-                                std::to_string(localTileY) + ")");
-                    rotWaitUntil = now + 400;
-                    return;
-                }
-                rotSendStateStep(stepX, stepY, stepX < localTileX);
-                rotWalkNextMs = now + rotWalkStepMs + static_cast<std::uint64_t>(rand() % 41);
-                return;
-            }
-
-            const int seedId = std::max(1, cfg.rotationSeedId);
-            const int blockId = std::max(1, seedId - 1);
-            const std::uint64_t harvestDelay = static_cast<std::uint64_t>(std::max(25, cfg.rotationHarvestDelayMs));
-            const std::uint64_t pnbDelay = static_cast<std::uint64_t>(std::max(25, cfg.rotationPnbDelayMs));
-            const std::uint64_t plantDelay = static_cast<std::uint64_t>(std::max(25, cfg.rotationPlantDelayMs));
-
-            auto rotSetState = [&](int state, const std::string& why) {
-                rotState = state;
-                rotPhase = 0;
-                rotPnbPhase = 0;
-                rotPnbPlaced = false;
-                rotPnbPlacedAt = 0;
-                rotHitIndex = 0;
-                rotPlaceFails = 0;
-                rotSkipUntil.clear();
-                rotWaitUntil = now + 50;
-                runtime.Log("Rot: " + why);
+            const std::string mainNorm = NormalizeWorldName(mainName);
+            auto inTarget = [&](bool requireMap) -> bool {
+                if (!inWorld || mainNorm.empty() || rotMainName(worldName) != mainNorm) return false;
+                return !requireMap || (worldW > 0 && worldH > 0 && !tiles.empty());
             };
-
-            if (!drops.empty()) rotCollect(50, 0, 0);
-
-            if (!rotBooted) {
-                if (!invSynced) {
-                    rotWaitUntil = now + 200;
-                    return;
+            auto rotClearAction = [&]() {
+                ++rotGen;
+                rotAction = RotAction::None;
+                rotActStatus = RotActStatus::Idle;
+                rotActionItem = 0;
+                rotActionAttempts = 0;
+                rotActionAt = 0;
+                rotActionDeadline = 0;
+                rotActionGen = rotGen;
+                rotTx = rotTy = -1;
+                rotTpQueue.clear();
+            };
+            auto rotEnterState = [&](RotState ns, const std::string& why) {
+                runtime.Log(std::string("Rot: ") + rotStateName(rotState) + " -> " + rotStateName(ns) +
+                            " (" + why + ")");
+                rotClearAction();
+                rotState = ns;
+                rotStateAt = now;
+                rotNextAt = 0;
+                rotLastIdleLog = now;
+                rotTargetX = rotTargetY = rotStandX = rotStandY = -1;
+            };
+            auto rotStartMove = [&](int sx, int sy, bool force) -> int {
+                int r = rotStartWalk(sx, sy, force, now);
+                if (r != 1) return r;
+                rotAction = RotAction::Move;
+                rotActStatus = RotActStatus::Pending;
+                rotActionAt = now;
+                rotActionDeadline = now + 5000 + static_cast<std::uint64_t>(rotTpQueue.size()) * 50;
+                rotActionGen = rotGen;
+                ++rotActionAttempts;
+                rotStandX = sx;
+                rotStandY = sy;
+                return 1;
+            };
+            auto rotStartTileAction = [&](RotAction a, int tx, int ty, int item, std::uint64_t timeout) {
+                rotAction = a;
+                rotActStatus = RotActStatus::Pending;
+                rotTx = tx;
+                rotTy = ty;
+                rotActionItem = item;
+                rotActionAt = now;
+                rotActionDeadline = now + timeout;
+                rotActionGen = rotGen;
+                ++rotActionAttempts;
+            };
+            auto rotPollAction = [&]() -> int {
+                if (rotAction == RotAction::None || rotActStatus != RotActStatus::Pending) return 0;
+                if (rotActionGen != rotGen) {
+                    rotClearAction();
+                    return 0;
                 }
-                rotBooted = true;
-                int blocks = invCount(blockId);
-                int seeds = invCount(seedId);
-                std::string inv = "blocks=" + std::to_string(blocks) + " seeds=" + std::to_string(seeds);
-                if (blocks > 0) rotSetState(1, "boot " + inv + " -> PNB");
-                else if (seeds > 0) rotSetState(2, "boot " + inv + " -> plant");
-                else rotSetState(0, "boot " + inv + " -> harvest");
-                return;
-            }
-
-            // State 0: harvest ready trees, then PNB blocks or plant seeds when collected.
-            if (rotState == 0) {
-                int blocks = invCount(blockId);
-                int seeds = invCount(seedId);
-                if (blocks > 0) {
-                    rotSetState(1, "blocks=" + std::to_string(blocks) + " -> PNB");
-                    return;
+                if (rotAction == RotAction::Move) {
+                    if (now < rotTpNextMs) return 0;
+                    if (!rotTpQueue.empty()) {
+                        auto p = rotTpQueue.front();
+                        rotTpQueue.pop_front();
+                        rotSendStateStep(p.first, p.second, p.first < localTileX);
+                        rotTpNextMs = now + (rotTpQueue.empty() ? 120 : 15);
+                        runtime.DebugLog(true, "Rot: move step (" + std::to_string(p.first) + "," +
+                                          std::to_string(p.second) + ")");
+                        return 0;
+                    }
+                    rotActStatus = RotActStatus::Confirmed;
+                    return 1;
                 }
-                if (rotPhase == 0) {
-                    int tx = -1, ty = -1;
-                    rotZigzagScan([&](int x, int y) -> bool {
-                        if (getLocalTileId(x, y) != seedId) return true;
-                        if (!(getLocalTileFlag(x, y) & 0x40)) return true;
-                        auto sk = rotSkipUntil.find(y * worldW + x);
-                        if (sk != rotSkipUntil.end() && sk->second > now) return true;
-                        tx = x; ty = y;
-                        return false;
-                    });
-                    if (tx < 0) {
-                        rotSkipUntil.clear();
-                        if (blocks > 0) {
-                            rotSetState(1, "no ready tree, blocks=" + std::to_string(blocks) + " -> PNB");
-                            return;
-                        }
-                        if (seeds > 0) {
-                            rotSetState(2, "no ready tree, seeds=" + std::to_string(seeds) + " -> plant");
-                            return;
-                        }
-                        if (now - rotLastIdleLog >= 3000) {
-                            rotLastIdleLog = now;
-                            runtime.Log("Rot: waiting for ready tree (blocks=" + std::to_string(blocks) +
-                                        " seeds=" + std::to_string(seeds) + ")");
-                        }
-                        rotWaitUntil = now + 500;
-                        return;
-                    }
-                    if (!rotFindDestination(tx, ty, rotStandX, rotStandY)) {
-                        rotSkipUntil[ty * worldW + tx] = now + 5000;
-                        rotWaitUntil = now + 20;
-                        return;
-                    }
-                    runtime.Log("Rot: harvest (" + std::to_string(tx) + "," + std::to_string(ty) + ") stand (" +
-                                std::to_string(rotStandX) + "," + std::to_string(rotStandY) + ")");
-                    rotTargetX = tx; rotTargetY = ty; rotTargetValid = true;
-                    rotPhase = 1; rotWaitUntil = 0;
-                    return;
-                }
-                if (rotPhase == 1) {
-                    int moved = rotStartWalk(rotStandX, rotStandY, harvestDelay, now);
-                    if (moved < 0) {
-                        rotSkipUntil[rotTargetY * worldW + rotTargetX] = now + 5000;
-                        rotPhase = 0;
-                        rotWaitUntil = now + 50;
-                        return;
-                    }
-                    rotPhase = 2;
-                    if (moved > 0) rotWaitUntil = 0;
-                    return;
-                }
-                if (rotPhase == 2) {
-                    rotPunchAt(rotTargetX, rotTargetY, 18, false);
-                    rotWaitUntil = now + harvestDelay;
-                    rotPhase = 3;
-                    return;
-                }
-                if (rotPhase == 3) {
-                    rotCollect(50, 0, 0);
-                    int blocksAfter = invCount(blockId);
-                    int seedsAfter = invCount(seedId);
-                    if (blocksAfter > 0) {
-                        rotSetState(1, "harvest blocks=" + std::to_string(blocksAfter) + " -> PNB");
-                    } else if (seedsAfter > 0) {
-                        rotSetState(2, "harvest seeds=" + std::to_string(seedsAfter) + " -> plant");
-                    } else {
-                        rotPhase = 0;
-                        rotWaitUntil = 0;
-                    }
-                    return;
-                }
-                return;
-            }
-
-            // State 1: PNB - place block on an adjacent empty tile then break it, until blocks run out.
-            if (rotState == 1) {
-                if (rotPnbPlaced) {
-                    bool tileShowsBlock = (rotPnbTx >= 0 && rotPnbTy >= 0 &&
-                                           getLocalTileId(rotPnbTx, rotPnbTy) == blockId);
-                    if (!tileShowsBlock && now - rotPnbPlacedAt < 600) {
-                        rotWaitUntil = now + 30;
-                        return;
-                    }
-                    rotPnbPlaced = false;
-                    if (!tileShowsBlock) {
-                        if (rotPlaceFails >= 3) {
-                            runtime.Log("Rot: PNB place failed " + std::to_string(rotPlaceFails) +
-                                        "x at (" + std::to_string(localTileX) + "," +
-                                        std::to_string(localTileY) + "), blocks=" +
-                                        std::to_string(invCount(blockId)) + " -> change spot");
-                            rotSkipUntil[localTileY * worldW + localTileX] = now + 3000;
-                            rotPlaceFails = 0;
-                            rotWaitUntil = now + 100;
-                        } else {
-                            rotWaitUntil = now + 50;
-                        }
-                        return;
-                    }
-                    rotPunchAt(rotPnbTx, rotPnbTy, 18, false);
-                    rotCollect(50, 0, 0);
-                    rotPlaceFails = 0;
-                    rotWaitUntil = now + pnbDelay + 30 + static_cast<std::uint64_t>(rand() % 51);
-                    if (invCount(blockId) <= 0) {
-                        rotPnbPhase = 1;
-                        rotWaitUntil = now + 400;
-                    }
-                    return;
-                }
-                if (rotPnbPhase == 1) {
-                    if (invCount(blockId) > 0) {
-                        rotPnbPhase = 0;
-                        return;
-                    }
-                    rotCollect(50, 0, 0);
-                    int seeds = invCount(seedId);
-                    if (seeds > 0) rotSetState(2, "PNB done blocks=0 seeds=" + std::to_string(seeds) + " -> plant");
-                    else rotSetState(0, "PNB done blocks=0 seeds=0 -> harvest");
-                    return;
-                }
-                if (invCount(blockId) <= 0) {
-                    int seeds = invCount(seedId);
-                    if (seeds > 0) rotSetState(2, "PNB out of blocks, seeds=" + std::to_string(seeds) + " -> plant");
-                    else rotSetState(0, "PNB out of blocks, seeds=0 -> harvest");
-                    return;
-                }
-                const int neighbourDx[4] = { 1, -1, 0, 0 };
-                const int neighbourDy[4] = { 0, 0, -1, 1 };
-                auto rotPlaceable = [&](int x, int y) -> bool {
-                    for (int k = 0; k < 4; ++k) {
-                        int bx = x + neighbourDx[k];
-                        int by = y + neighbourDy[k];
-                        if (bx < 0 || by < 0 || bx >= worldW || by >= worldH) continue;
-                        if (getLocalTileId(bx, by) != 0) return true;
-                    }
-                    return false;
-                };
-                int ptx = -1, pty = -1;
-                {
-                    auto selfSkip = rotSkipUntil.find(localTileY * worldW + localTileX);
-                    bool selfSkipped = selfSkip != rotSkipUntil.end() && selfSkip->second > now;
-                    for (int d = 0; d < 4 && !selfSkipped; ++d) {
-                        int nx = localTileX + neighbourDx[d];
-                        int ny = localTileY + neighbourDy[d];
-                        if (nx < 0 || ny < 0 || nx >= worldW || ny >= worldH) continue;
-                        auto sk = rotSkipUntil.find(ny * worldW + nx);
-                        if (sk != rotSkipUntil.end() && sk->second > now) continue;
-                        int id = getLocalTileId(nx, ny);
-                        if (id == blockId) {
-                            rotPunchAt(nx, ny, 18, false);
-                            rotCollect(50, 0, 0);
-                            rotPlaceFails = 0;
-                            rotWaitUntil = now + pnbDelay + 30 + static_cast<std::uint64_t>(rand() % 51);
-                            if (invCount(blockId) <= 0) {
-                                rotPnbPhase = 1;
-                                rotWaitUntil = now + 400;
-                            }
-                            return;
-                        }
-                        if (id == 0 && ptx < 0 && rotPlaceable(nx, ny)) {
-                            ptx = nx;
-                            pty = ny;
-                        }
-                    }
-                }
-                if (ptx < 0) {
-                    // No empty neighbour: walk to a reachable empty tile that has an empty neighbour.
-                    std::vector<std::pair<int, int>> cands;
-                    int limX = std::min(worldW - 2, 98);
-                    if (limX >= 0) {
-                        for (int y = 0; y < worldH; ++y) {
-                            for (int x = 0; x <= limX; ++x) {
-                                if (getLocalTileId(x, y) != 0) continue;
-                                if (getLocalTileId(x + 1, y) != 0) continue;
-                                if (!rotPlaceable(x + 1, y)) continue;
-                                auto sk = rotSkipUntil.find(y * worldW + x);
-                                if (sk != rotSkipUntil.end() && sk->second > now) continue;
-                                cands.push_back({ x, y });
-                            }
-                        }
-                    }
-                    std::sort(cands.begin(), cands.end(), [&](const std::pair<int, int>& a, const std::pair<int, int>& b) {
-                        int da = std::abs(a.first - localTileX) + std::abs(a.second - localTileY);
-                        int db = std::abs(b.first - localTileX) + std::abs(b.second - localTileY);
-                        return da < db;
-                    });
-                    int sx = -1, sy = -1;
-                    for (const auto& cd : cands) {
-                        int dx = cd.first, dy = cd.second;
-                        if (!rotFindDestination(cd.first, cd.second, dx, dy)) continue;
-                        if (getLocalTileId(dx, dy) != 0) continue;
-                        sx = dx; sy = dy;
+                const int fg = getLocalTileId(rotTx, rotTy);
+                bool ok = false;
+                switch (rotAction) {
+                    case RotAction::PlaceBlock: ok = fg == rotActionItem; break;
+                    case RotAction::BreakBlock: ok = fg == 0; break;
+                    case RotAction::PlantSeed: ok = fg == rotActionItem; break;
+                    case RotAction::HarvestTree:
+                        ok = !(fg == seedId && rotReadyAt(rotTx, rotTy, seedId));
                         break;
-                    }
-                    if (sx < 0) {
-                        if (now - rotLastIdleLog >= 2500) {
-                            rotLastIdleLog = now;
-                            runtime.Log("Rot: PNB waiting for empty tile (blocks=" +
-                                        std::to_string(invCount(blockId)) + ")");
-                        }
-                        rotWaitUntil = now + 400;
-                        return;
-                    }
-                    if (sx == localTileX && sy == localTileY) {
-                        if (now - rotLastIdleLog >= 2500) {
-                            rotLastIdleLog = now;
-                            runtime.Log("Rot: PNB no free adjacent tile at (" +
-                                        std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
-                        }
-                        rotWaitUntil = now + 400;
-                        return;
-                    }
-                    int moved = rotStartWalk(sx, sy, 250, now);
-                    if (moved > 0) rotWaitUntil = 0;
-                    else if (moved < 0) {
-                        rotSkipUntil[sy * worldW + sx] = now + 5000;
-                        rotWaitUntil = now + 200;
-                    }
-                    return;
+                    default: break;
                 }
-                rotPunchAt(ptx, pty, blockId, false);
-                rotPnbTx = ptx;
-                rotPnbTy = pty;
-                rotPnbPlaced = true;
-                rotPnbPlacedAt = now;
-                ++rotPlaceFails;
-                rotWaitUntil = now + pnbDelay + static_cast<std::uint64_t>(rand() % 51);
-                return;
-            }
-
-            // State 2: plant seeds on empty plantable tiles, then go back to harvest.
-            if (invCount(blockId) > 0) {
-                rotSetState(1, "blocks=" + std::to_string(invCount(blockId)) + " -> PNB");
-                return;
-            }
-            if (rotPhase == 0) {
-                if (invCount(seedId) <= 0) {
-                    if (rotCollect(50, 0, 0)) { rotWaitUntil = now + 300; return; }
-                    rotSetState(0, "plant done -> harvest");
-                    return;
+                if (ok) {
+                    rotActStatus = RotActStatus::Confirmed;
+                    return 1;
                 }
-                rotPhase = 1;
-                return;
-            }
-            if (rotPhase == 1) {
-                int tx = -1, ty = -1;
+                if (now >= rotActionDeadline) {
+                    rotActStatus = RotActStatus::Timeout;
+                    return -1;
+                }
+                return 0;
+            };
+            auto rotPickReady = [&](int& tx, int& ty, bool& anyReady) -> bool {
+                anyReady = false;
+                tx = -1;
+                ty = -1;
                 rotZigzagScan([&](int x, int y) -> bool {
-                    if (y + 1 >= worldH) return true;
-                    if (getLocalTileId(x, y) != 0) return true;
-                    int below = getLocalTileId(x, y + 1);
-                    if (below == 0 || (below % 2) != 0) return true;
+                    if (!rotReadyAt(x, y, seedId)) return true;
+                    anyReady = true;
                     auto sk = rotSkipUntil.find(y * worldW + x);
                     if (sk != rotSkipUntil.end() && sk->second > now) return true;
-                    tx = x; ty = y;
+                    tx = x;
+                    ty = y;
                     return false;
                 });
-                if (tx < 0 || invCount(seedId) <= 0) {
-                    if (rotCollect(50, 0, 0)) { rotWaitUntil = now + 300; return; }
-                    rotSetState(0, "plant done -> harvest");
+                return tx >= 0;
+            };
+            auto rotPickPlant = [&](int& tx, int& ty) -> bool {
+                tx = -1;
+                ty = -1;
+                for (int y = 0; y + 1 < worldH; ++y) {
+                    for (int x = 0; x < worldW; ++x) {
+                        if (getLocalTileId(x, y) != 0) continue;
+                        int below = getLocalTileId(x, y + 1);
+                        if (below == 0 || (below % 2) != 0) continue;
+                        auto sk = rotSkipUntil.find(y * worldW + x);
+                        if (sk != rotSkipUntil.end() && sk->second > now) continue;
+                        tx = x;
+                        ty = y;
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            if (rotState != RotState::Init && rotState != RotState::Warp &&
+                rotState != RotState::Sync && rotState != RotState::Recovery &&
+                rotState != RotState::Idle && !inTarget(true)) {
+                rotEnterState(RotState::Recovery, "world not ready");
+                return;
+            }
+
+            switch (rotState) {
+                case RotState::Init: {
+                    rotEnterState(RotState::Warp, "initialize");
                     return;
                 }
-                if (!rotFindDestination(tx, ty, rotStandX, rotStandY)) {
+                case RotState::Warp: {
+                    if (now < rotNextAt) return;
+                    if (rotPendingWorld.empty() && inTarget(true)) {
+                        rotWarpTries = 0;
+                        rotEnterState(RotState::Sync, "already in target world");
+                        return;
+                    }
+                    if (!rotPendingWorld.empty()) {
+                        bool arrived = inWorld &&
+                                       (mainNorm.empty() || rotMainName(worldName) == mainNorm) &&
+                                       worldW > 0 && worldH > 0 && !tiles.empty();
+                        if (arrived) {
+                            runtime.Log("Rot: warp arrived in " + worldName + " map=" +
+                                        std::to_string(worldW) + "x" + std::to_string(worldH));
+                            rotPendingWorld.clear();
+                            rotPendingId.clear();
+                            rotPendingSince = 0;
+                            rotWarpTries = 0;
+                            rotEnterState(RotState::Sync, "warp arrived");
+                            return;
+                        }
+                        if (now - rotPendingSince <= 8000) return;
+                        runtime.Log("Rot: warp timeout target=" + rotPendingWorld + " id=" + rotPendingId +
+                                    " now=" + worldName);
+                        rotPendingWorld.clear();
+                        rotPendingId.clear();
+                        rotPendingSince = 0;
+                        ++rotWarpTries;
+                        if (rotWarpTries >= 3) {
+                            rotWarpTries = 0;
+                            rotNextAt = now + 2000;
+                            runtime.Log("Rot: WARP retry limit reached, waiting 2s");
+                            return;
+                        }
+                    }
+                    if (!inWorld && !mainNorm.empty() && rotMainName(worldName) == mainNorm) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: WARP waiting for local spawn in " + worldName);
+                        }
+                        rotNextAt = now + 200;
+                        return;
+                    }
+                    if (rotRequestWarpTo(cfg.rotationWorld)) {
+                        rotNextAt = now + 150;
+                        return;
+                    }
+                    if (now - rotLastIdleLog >= 3000) {
+                        rotLastIdleLog = now;
+                        runtime.Log("Rot: WARP waiting (world missing/invalid)");
+                    }
+                    rotNextAt = now + 500;
+                    return;
+                }
+                case RotState::Sync: {
+                    if (now < rotNextAt) return;
+                    if (!inTarget(false)) {
+                        rotEnterState(RotState::Warp, "not in target world");
+                        return;
+                    }
+                    if (worldW <= 0 || worldH <= 0 || tiles.empty()) {
+                        rotNextAt = now + 200;
+                        return;
+                    }
+                    if (!hasPos || selfNetId == 0 || (!rotPosFresh && now - rotStateAt < settleDelay)) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: SYNC waiting for local spawn");
+                        }
+                        rotNextAt = now + 200;
+                        return;
+                    }
+                    if (!invSynced && now - rotStateAt < 1500) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: SYNC waiting for server inventory");
+                        }
+                        rotNextAt = now + 200;
+                        return;
+                    }
+                    if (now - rotStateAt < settleDelay) {
+                        rotNextAt = now + 100;
+                        return;
+                    }
+                    rotEnterState(RotState::CheckBp, "inventory synced map=" +
+                                  std::to_string(worldW) + "x" + std::to_string(worldH) +
+                                  " blocks=" + std::to_string(invCount(blockId)) +
+                                  " seeds=" + std::to_string(invCount(seedId)));
+                    return;
+                }
+                case RotState::CheckBp: {
+                    if (now < rotNextAt) return;
+                    int blocks = invCount(blockId);
+                    int seeds = invCount(seedId);
+                    std::string inv = "blocks=" + std::to_string(blocks) + " seeds=" + std::to_string(seeds);
+                    if (blocks > 0) {
+                        rotEnterState(RotState::PutBreak, inv + " -> PUTBREAK");
+                        return;
+                    }
+                    rotEnterState(RotState::Harvest, inv + " -> HARVEST");
+                    return;
+                }
+                case RotState::Harvest: {
+                    if (rotAction != RotAction::None) {
+                        int oc = rotPollAction();
+                        if (oc == 0) return;
+                        if (oc < 0) {
+                            RotAction failed = rotAction;
+                            if (rotActionAttempts < 3) {
+                                if (failed == RotAction::Move) {
+                                    int r = rotStartMove(rotStandX, rotStandY, true);
+                                    if (r == 1) {
+                                        runtime.Log("Rot: harvest move retry #" +
+                                                    std::to_string(rotActionAttempts));
+                                        return;
+                                    }
+                                } else {
+                                    if (!rotReadyAt(rotTx, rotTy, treeId)) {
+                                        runtime.Log("Rot: harvest tree no longer ready, skip retry");
+                                        rotClearAction();
+                                        rotNextAt = now + 100;
+                                        return;
+                                    }
+                                    rotStartTileAction(failed, rotTx, rotTy, treeId, tileTimeout);
+                                    rotPunchAt(rotTx, rotTy, 18, false);
+                                    runtime.Log(std::string("Rot: harvest ") + rotActionName(failed) +
+                                                " retry #" + std::to_string(rotActionAttempts));
+                                    return;
+                                }
+                            }
+                            if (failed == RotAction::Move) {
+                                runtime.Log("Rot: harvest move failed after " +
+                                            std::to_string(rotActionAttempts) + " attempts");
+                                rotEnterState(RotState::Recovery, "harvest move timeout");
+                                return;
+                            }
+                            int skx = rotTx;
+                            int sky = rotTy;
+                            if (skx >= 0 && sky >= 0 && skx < worldW && sky < worldH) {
+                                rotSkipUntil[sky * worldW + skx] = now + 5000;
+                            }
+                            rotActStatus = RotActStatus::Failed;
+                            runtime.Log(std::string("Rot: harvest ") + rotActionName(failed) +
+                                        " failed after " + std::to_string(rotActionAttempts) +
+                                        " attempts; skip tile");
+                            rotClearAction();
+                            rotNextAt = now + 150;
+                            return;
+                        }
+                        RotAction done = rotAction;
+                        int dx = done == RotAction::Move ? rotStandX : rotTx;
+                        int dy = done == RotAction::Move ? rotStandY : rotTy;
+                        if (done == RotAction::HarvestTree) {
+                            runtime.Log("Rot: harvest confirmed at (" + std::to_string(dx) + "," +
+                                        std::to_string(dy) + ")");
+                            rotationAutoCollect(cfg, cantTake, now, true);
+                        } else {
+                            runtime.Log(std::string("Rot: ") + rotActionName(done) + " confirmed at (" +
+                                        std::to_string(dx) + "," + std::to_string(dy) + ")");
+                        }
+                        rotClearAction();
+                        rotNextAt = now + (done == RotAction::Move ? 30 :
+                            (done == RotAction::HarvestTree ? harvestDelay : punchDelay));
+                        return;
+                    }
+                    if (now < rotNextAt) return;
+                    if (maxBlock > 0 && invCount(blockId) > maxBlock) {
+                        rotEnterState(RotState::PutBreak, "blocks=" + std::to_string(invCount(blockId)) +
+                                      " > max " + std::to_string(maxBlock));
+                        return;
+                    }
+                    bool anyReady = false;
+                    int tx = -1, ty = -1;
+                    if (!rotPickReady(tx, ty, anyReady)) {
+                        if (anyReady) {
+                            if (now - rotLastIdleLog >= 3000) {
+                                rotLastIdleLog = now;
+                                runtime.Log("Rot: HARVEST waiting for skipped ready tree cooldown");
+                            }
+                            rotNextAt = now + 300;
+                            return;
+                        }
+                        rotEnterState(RotState::Plant, "no ready tree, blocks=" +
+                                      std::to_string(invCount(blockId)) + " seeds=" +
+                                      std::to_string(invCount(seedId)) + " -> PLANT");
+                        return;
+                    }
+                    int dx = -1, dy = -1;
+                    if (!rotFindDestination(tx, ty, dx, dy)) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: harvest no path to (" + std::to_string(tx) + "," +
+                                        std::to_string(ty) + ") from (" + std::to_string(localTileX) +
+                                        "," + std::to_string(localTileY) + "), punch from current pos");
+                        }
+                        dx = localTileX;
+                        dy = localTileY;
+                    }
+                    rotTargetX = tx;
+                    rotTargetY = ty;
+                    rotStandX = dx;
+                    rotStandY = dy;
+                    if (localTileX == dx && localTileY == dy) {
+                        if (!rotReadyAt(tx, ty, treeId)) {
+                            rotNextAt = now + 100;
+                            return;
+                        }
+                        rotActionAttempts = 0;
+                        rotStartTileAction(RotAction::HarvestTree, tx, ty, treeId, tileTimeout);
+                        rotPunchAt(tx, ty, 18, false);
+                        runtime.Log("Rot: harvest (" + std::to_string(tx) + "," + std::to_string(ty) +
+                                    ") stand (" + std::to_string(dx) + "," + std::to_string(dy) + ") send");
+                        return;
+                    }
+                    int r = rotStartMove(dx, dy, false);
+                    if (r == 1) {
+                        runtime.Log("Rot: harvest move -> stand (" + std::to_string(dx) + "," +
+                                    std::to_string(dy) + ") for (" + std::to_string(tx) + "," +
+                                    std::to_string(ty) + ")");
+                        return;
+                    }
                     rotSkipUntil[ty * worldW + tx] = now + 5000;
-                    rotWaitUntil = now + 20;
+                    runtime.Log("Rot: harvest move failed to start for (" + std::to_string(tx) + "," +
+                                std::to_string(ty) + ")");
+                    rotNextAt = now + 150;
                     return;
                 }
-                rotTargetX = tx; rotTargetY = ty; rotTargetValid = true;
-                rotPhase = 2;
-                return;
-            }
-            if (rotPhase == 2) {
-                int moved = rotStartWalk(rotStandX, rotStandY, plantDelay, now);
-                if (moved < 0) {
-                    rotSkipUntil[rotTargetY * worldW + rotTargetX] = now + 5000;
-                    rotPhase = 1;
-                    rotWaitUntil = now + 50;
+                case RotState::PutBreak: {
+                    if (rotAction != RotAction::None) {
+                        int oc = rotPollAction();
+                        if (oc == 0) return;
+                        if (oc < 0) {
+                            RotAction failed = rotAction;
+                            int fgNow = getLocalTileId(rotTx, rotTy);
+                            if (failed == RotAction::PlaceBlock && fgNow == blockId) {
+                                runtime.Log("Rot: PUTBREAK place confirmed late at (" +
+                                            std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                                rotActionAttempts = 0;
+                                rotStartTileAction(RotAction::BreakBlock, rotTx, rotTy, blockId, tileTimeout);
+                                rotPunchAt(rotTx, rotTy, 18, false);
+                                return;
+                            }
+                            if (failed == RotAction::BreakBlock && fgNow == 0) {
+                                runtime.Log("Rot: PUTBREAK punch confirmed late at (" +
+                                            std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                                rotationAutoCollect(cfg, cantTake, now, true);
+                                rotClearAction();
+                                rotNextAt = now + breakDelay;
+                                return;
+                            }
+                            if (failed == RotAction::PlaceBlock && fgNow != 0) {
+                                runtime.Log("Rot: PUTBREAK target occupied, clearing (" +
+                                            std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                                rotActionAttempts = 0;
+                                rotStartTileAction(RotAction::BreakBlock, rotTx, rotTy, blockId, tileTimeout);
+                                rotPunchAt(rotTx, rotTy, 18, false);
+                                return;
+                            }
+                            if (rotActionAttempts < 3) {
+                                rotStartTileAction(failed, rotTx, rotTy, rotActionItem, tileTimeout);
+                                if (failed == RotAction::PlaceBlock) {
+                                    rotPunchAt(rotTx, rotTy, blockId, false);
+                                } else {
+                                    rotPunchAt(rotTx, rotTy, 18, false);
+                                }
+                                runtime.Log(std::string("Rot: PUTBREAK ") + rotActionName(failed) +
+                                            " retry #" + std::to_string(rotActionAttempts) +
+                                            " at (" + std::to_string(rotTx) + "," +
+                                            std::to_string(rotTy) + ")");
+                                return;
+                            }
+                            int skx = rotTx;
+                            int sky = rotTy;
+                            if (skx >= 0 && sky >= 0 && skx < worldW && sky < worldH) {
+                                rotSkipUntil[sky * worldW + skx] = now + 5000;
+                            }
+                            rotActStatus = RotActStatus::Failed;
+                            runtime.Log(std::string("Rot: PUTBREAK ") + rotActionName(failed) +
+                                        " failed after " + std::to_string(rotActionAttempts) +
+                                        " attempts; backoff (" + std::to_string(skx) + "," +
+                                        std::to_string(sky) + ") blocks=" +
+                                        std::to_string(invCount(blockId)));
+                            rotClearAction();
+                            rotNextAt = now + 1000;
+                            return;
+                        }
+                        RotAction done = rotAction;
+                        int dx = rotTx;
+                        int dy = rotTy;
+                        if (done == RotAction::PlaceBlock) {
+                            runtime.Log("Rot: PUTBREAK place confirmed (" + std::to_string(dx) + "," +
+                                        std::to_string(dy) + ") blocks=" +
+                                        std::to_string(invCount(blockId)));
+                            rotActionAttempts = 0;
+                            rotStartTileAction(RotAction::BreakBlock, dx, dy, blockId, tileTimeout);
+                            rotPunchAt(dx, dy, 18, false);
+                            runtime.Log("Rot: PUTBREAK punch send (" + std::to_string(dx) + "," +
+                                        std::to_string(dy) + ")");
+                            return;
+                        }
+                        runtime.Log("Rot: PUTBREAK punch confirmed (" + std::to_string(dx) + "," +
+                                    std::to_string(dy) + ") blocks=" +
+                                    std::to_string(invCount(blockId)) + " seeds=" +
+                                    std::to_string(invCount(seedId)));
+                        rotationAutoCollect(cfg, cantTake, now, true);
+                        rotClearAction();
+                        rotNextAt = now + breakDelay + static_cast<std::uint64_t>(rand() % 51);
+                        return;
+                    }
+                    if (now < rotNextAt) return;
+                    if (invCount(blockId) <= 0) {
+                        rotEnterState(RotState::Plant, "no blocks -> PLANT");
+                        return;
+                    }
+                    if (!hasPos) {
+                        rotEnterState(RotState::Recovery, "PUTBREAK no position");
+                        return;
+                    }
+                    const int tx = localTileX + 1;
+                    const int ty = localTileY;
+                    if (tx < 0 || ty < 0 || tx >= worldW || ty >= worldH) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: PUTBREAK target out of map (" + std::to_string(tx) + "," +
+                                        std::to_string(ty) + ")");
+                        }
+                        rotNextAt = now + 1000;
+                        return;
+                    }
+                    auto sk = rotSkipUntil.find(ty * worldW + tx);
+                    if (sk != rotSkipUntil.end() && sk->second > now) {
+                        rotNextAt = now + 300;
+                        return;
+                    }
+                    int fg = getLocalTileId(tx, ty);
+                    rotTargetX = tx;
+                    rotTargetY = ty;
+                    rotActionAttempts = 0;
+                    if (fg != 0) {
+                        rotStartTileAction(RotAction::BreakBlock, tx, ty, blockId, tileTimeout);
+                        rotPunchAt(tx, ty, 18, false);
+                        runtime.Log("Rot: PUTBREAK clear existing (" + std::to_string(tx) + "," +
+                                    std::to_string(ty) + ") fg=" + std::to_string(fg));
+                        return;
+                    }
+                    rotStartTileAction(RotAction::PlaceBlock, tx, ty, blockId, tileTimeout);
+                    rotPunchAt(tx, ty, blockId, false);
+                    runtime.Log("Rot: PUTBREAK place send (" + std::to_string(tx) + "," +
+                                std::to_string(ty) + ") blocks=" + std::to_string(invCount(blockId)));
                     return;
                 }
-                if (moved > 0) rotWaitUntil = 0;
-                rotPhase = 3;
-                return;
-            }
-            if (rotPhase == 3) {
-                rotPunchAt(rotTargetX, rotTargetY, seedId, true);
-                setLocalTileState(rotTargetX, rotTargetY, seedId, 0);
-                rotWaitUntil = now + plantDelay;
-                rotPhase = 1;
-                return;
+                case RotState::Plant: {
+                    if (rotAction != RotAction::None) {
+                        int oc = rotPollAction();
+                        if (oc == 0) return;
+                        if (oc < 0) {
+                            RotAction failed = rotAction;
+                            if (rotActionAttempts < 3) {
+                                if (failed == RotAction::Move) {
+                                    int r = rotStartMove(rotStandX, rotStandY, true);
+                                    if (r == 1) {
+                                        runtime.Log("Rot: plant move retry #" +
+                                                    std::to_string(rotActionAttempts));
+                                        return;
+                                    }
+                                } else {
+                                    int fgNow = getLocalTileId(rotTx, rotTy);
+                                    if (fgNow == seedId) {
+                                        runtime.Log("Rot: plant confirmed late at (" +
+                                                    std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                                        rotClearAction();
+                                        rotNextAt = now + plantDelay;
+                                        return;
+                                    }
+                                    if (fgNow != 0) {
+                                        runtime.Log("Rot: plant tile occupied at (" +
+                                                    std::to_string(rotTx) + "," + std::to_string(rotTy) +
+                                                    "), skip");
+                                        rotClearAction();
+                                        rotNextAt = now + 100;
+                                        return;
+                                    }
+                                    rotStartTileAction(failed, rotTx, rotTy, rotActionItem, tileTimeout);
+                                    rotPunchAt(rotTx, rotTy, rotActionItem, true);
+                                    runtime.Log(std::string("Rot: plant ") + rotActionName(failed) +
+                                                " retry #" + std::to_string(rotActionAttempts) +
+                                                " at (" + std::to_string(rotTx) + "," +
+                                                std::to_string(rotTy) + ")");
+                                    return;
+                                }
+                            }
+                            if (failed == RotAction::Move) {
+                                runtime.Log("Rot: plant move failed after " +
+                                            std::to_string(rotActionAttempts) + " attempts");
+                                rotEnterState(RotState::Recovery, "plant move timeout");
+                                return;
+                            }
+                            int skx = rotTx;
+                            int sky = rotTy;
+                            if (skx >= 0 && sky >= 0 && skx < worldW && sky < worldH) {
+                                rotSkipUntil[sky * worldW + skx] = now + 5000;
+                            }
+                            rotActStatus = RotActStatus::Failed;
+                            runtime.Log(std::string("Rot: plant ") + rotActionName(failed) +
+                                        " failed after " + std::to_string(rotActionAttempts) +
+                                        " attempts; skip tile");
+                            rotClearAction();
+                            rotNextAt = now + 150;
+                            return;
+                        }
+                        RotAction done = rotAction;
+                        int dx = done == RotAction::Move ? rotStandX : rotTx;
+                        int dy = done == RotAction::Move ? rotStandY : rotTy;
+                        runtime.Log(std::string("Rot: ") + rotActionName(done) + " confirmed at (" +
+                                    std::to_string(dx) + "," + std::to_string(dy) + ") seeds=" +
+                                    std::to_string(invCount(seedId)));
+                        rotClearAction();
+                        rotNextAt = now + (done == RotAction::Move ? 30 : plantDelay);
+                        return;
+                    }
+                    if (now < rotNextAt) return;
+                    if (invCount(seedId) <= 0) {
+                        rotEnterState(RotState::CheckBp, "no seeds -> CHECK_BP");
+                        rotNextAt = now + 500;
+                        return;
+                    }
+                    int tx = -1, ty = -1;
+                    if (!rotPickPlant(tx, ty)) {
+                        rotEnterState(RotState::CheckBp, "no plantable tile seeds=" +
+                                      std::to_string(invCount(seedId)) + " -> CHECK_BP");
+                        rotNextAt = now + 500;
+                        return;
+                    }
+                    int dx = -1, dy = -1;
+                    if (!rotFindDestination(tx, ty, dx, dy)) {
+                        if (now - rotLastIdleLog >= 3000) {
+                            rotLastIdleLog = now;
+                            runtime.Log("Rot: plant no path to (" + std::to_string(tx) + "," +
+                                        std::to_string(ty) + ") from (" + std::to_string(localTileX) +
+                                        "," + std::to_string(localTileY) + "), plant from current pos");
+                        }
+                        dx = localTileX;
+                        dy = localTileY;
+                    }
+                    rotTargetX = tx;
+                    rotTargetY = ty;
+                    rotStandX = dx;
+                    rotStandY = dy;
+                    if (localTileX == dx && localTileY == dy) {
+                        if (getLocalTileId(tx, ty) != 0) {
+                            rotNextAt = now + 50;
+                            return;
+                        }
+                        int below = getLocalTileId(tx, ty + 1);
+                        if (below == 0 || (below % 2) != 0) {
+                            rotSkipUntil[ty * worldW + tx] = now + 500;
+                            rotNextAt = now + 50;
+                            return;
+                        }
+                        rotActionAttempts = 0;
+                        rotStartTileAction(RotAction::PlantSeed, tx, ty, seedId, tileTimeout);
+                        rotPunchAt(tx, ty, seedId, true);
+                        runtime.Log("Rot: plant (" + std::to_string(tx) + "," + std::to_string(ty) +
+                                    ") send seeds=" + std::to_string(invCount(seedId)));
+                        return;
+                    }
+                    int r = rotStartMove(dx, dy, false);
+                    if (r == 1) {
+                        runtime.Log("Rot: plant move -> (" + std::to_string(dx) + "," +
+                                    std::to_string(dy) + ") for (" + std::to_string(tx) + "," +
+                                    std::to_string(ty) + ")");
+                        return;
+                    }
+                    rotSkipUntil[ty * worldW + tx] = now + 5000;
+                    runtime.Log("Rot: plant move failed to start for (" + std::to_string(tx) + "," +
+                                std::to_string(ty) + ")");
+                    rotNextAt = now + 150;
+                    return;
+                }
+                case RotState::Recovery: {
+                    if (now < rotNextAt) return;
+                    if (inTarget(true)) {
+                        rotEnterState(RotState::Sync, "world recovered");
+                        return;
+                    }
+                    rotEnterState(RotState::Warp, "recover target world");
+                    return;
+                }
+                case RotState::Idle: {
+                    rotEnterState(RotState::Init, "idle -> initialize");
+                    return;
+                }
             }
         };
+
         if (leg == 0) runtime.SetWorld("", false);
 
         while (!runtime.stopRequested.load()) {
@@ -1994,6 +2266,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     localTileX = ntx;
                                     localTileY = nty;
                                     hasPos = true;
+                                    rotPosFresh = true;
                                     storeRuntimePos();
                                 }
                             }
@@ -2015,33 +2288,32 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 const auto& d = pkt.extraData;
                                 bool parsed = false;
                                 int parsedCount = -1;
-                                if (d.size() >= 7) {
-                                    std::uint16_t itemCount = static_cast<std::uint16_t>(d[5] | (d[6] << 8));
-                                    if (static_cast<std::size_t>(itemCount) <= (d.size() - 7) / 4) {
-                                        if (itemCount > 0 || d.size() <= 7) {
-                                            std::map<int, int> next;
-                                            for (std::uint16_t i = 0; i < itemCount; ++i) {
-                                                std::size_t off = 7 + (std::size_t)i * 4;
-                                                std::uint16_t id = 0;
-                                                std::memcpy(&id, d.data() + off, 2);
-                                                int amount = d[off + 2];
-                                                if (id != 0) next[id] = amount;
-                                            }
-                                            parsedCount = static_cast<int>(next.size());
-                                            inventoryCounts.swap(next);
-                                            parsed = true;
-                                        }
-                                    }
-                                }
-                                if (!parsed && d.size() >= 9) {
-                                    // Fallback for the 9-byte header variant (u32 item count).
+                                if (d.size() >= 9) {
+                                    // 9-byte header variant (u32 item count). Check exact size first
+                                    // so a u16 packet with trailing bytes is not misread as this one.
                                     std::uint32_t count32 = 0;
                                     std::memcpy(&count32, d.data() + 5, 4);
-                                    if (count32 > 0 && count32 <= 100000 &&
-                                        static_cast<std::size_t>(9) + static_cast<std::size_t>(count32) * 4 <= d.size()) {
+                                    if (count32 <= 100000 &&
+                                        static_cast<std::size_t>(9) + static_cast<std::size_t>(count32) * 4 == d.size()) {
                                         std::map<int, int> next;
                                         for (std::uint32_t i = 0; i < count32; ++i) {
                                             std::size_t off = 9 + (std::size_t)i * 4;
+                                            std::uint16_t id = 0;
+                                            std::memcpy(&id, d.data() + off, 2);
+                                            int amount = d[off + 2];
+                                            if (id != 0) next[id] = amount;
+                                        }
+                                        parsedCount = static_cast<int>(next.size());
+                                        inventoryCounts.swap(next);
+                                        parsed = true;
+                                    }
+                                }
+                                if (!parsed && d.size() >= 7) {
+                                    std::uint16_t itemCount = static_cast<std::uint16_t>(d[5] | (d[6] << 8));
+                                    if (static_cast<std::size_t>(itemCount) <= (d.size() - 7) / 4) {
+                                        std::map<int, int> next;
+                                        for (std::uint16_t i = 0; i < itemCount; ++i) {
+                                            std::size_t off = 7 + (std::size_t)i * 4;
                                             std::uint16_t id = 0;
                                             std::memcpy(&id, d.data() + off, 2);
                                             int amount = d[off + 2];
@@ -2068,10 +2340,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     int delta = 0;
                                     if (pkt.jumpCount != 0) delta = -static_cast<int>(pkt.jumpCount);
                                     else if (pkt.animationType != 0) delta = static_cast<int>(pkt.animationType);
-                                    if (delta == 0 && pkt.targetNetId != 0) delta = pkt.targetNetId;
                                     int nextVal = cur;
                                     if (delta != 0) {
-                                        nextVal = std::max(0, std::min(255, cur + delta));
+                                        nextVal = std::max(0, std::min(itemStackCap(itemId), cur + delta));
                                         if (nextVal == 0) inventoryCounts.erase(itemId);
                                         else inventoryCounts[itemId] = nextVal;
                                     }
@@ -2089,7 +2360,6 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                                            " next=" + std::to_string(nextVal) +
                                                            " map=[" + dump + "]");
                                     syncInventory();
-                                    invSynced = true;
                                 }
                             } else if (pkt.packetType ==
                                        static_cast<std::uint8_t>(GamePacketType::SendMapData)) {
@@ -2111,15 +2381,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         worldName = nname;
                                         if (inWorld) runtime.SetWorld(worldName, true);
                                     }
-                                    rotWorldReady = false;
-                                    rotStartMoved = false;
-                                    rotBooted = false;
-                                    rotState = 0;
-                                    rotPhase = 0;
-                                    rotPnbPhase = 0;
-                                    rotPnbPlaced = false;
-                                    rotPnbPlacedAt = 0;
-                                    rotPlaceFails = 0;
+                                    rotOnMapLoaded();
+                                    invSynced = false;
+                                    rotPosFresh = false;
+                                    pendingCollected.clear();
+                                    pendingPlaces.clear();
                                     for (int i = 0; i < 25; ++i) { farmHave[i] = false; farmHits[i] = 0; farmNext[i] = 0; }
                                     {
                                         std::lock_guard<std::mutex> lk(runtime.mu);
@@ -2174,13 +2440,24 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     int tx = pkt.intX, ty = pkt.intY;
                                     if (tx >= 0 && ty >= 0 && tx < worldW && ty < worldH) {
                                         int itemId = static_cast<int>(pkt.value);
-                                        std::uint16_t fg = static_cast<std::uint16_t>(getLocalTileId(tx, ty));
+                                        int prevFg = getLocalTileId(tx, ty);
+                                        std::uint16_t fg = static_cast<std::uint16_t>(prevFg);
                                         if (itemId == 18) fg = 0;
                                         else if (itemId > 0 && itemId < 65536) fg = static_cast<std::uint16_t>(itemId);
                                         std::uint16_t flag = static_cast<std::uint16_t>(getLocalTileFlag(tx, ty));
                                         if (fg == 0) flag = 0;
+                                        else flag &= static_cast<std::uint16_t>(~0x40);
                                         setLocalTileState(tx, ty, fg, flag);
-                                        confirmPlace(tx, ty, fg, 0);
+                                        int idx = ty * worldW + tx;
+                                        tileExtras.erase(idx);
+                                        {
+                                            std::lock_guard<std::mutex> lk(runtime.mu);
+                                            runtime.tileExtras.erase(idx);
+                                        }
+                                        if (selfNetId != 0 && pkt.netId == selfNetId &&
+                                            pkt.particleRotation == 0.0f) {
+                                            confirmPlace(tx, ty, fg, 0);
+                                        }
                                         dbgWrite(3, "[S] TileChange (" + std::to_string(tx) + "," +
                                                         std::to_string(ty) + ") id=" + std::to_string(fg));
                                     }
@@ -2192,15 +2469,16 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     dbgWrite(3, "[S] TreeState (" + std::to_string(tx) + "," + std::to_string(ty) + ")");
                                     if (tx >= 0 && ty >= 0 && tx < worldW && ty < worldH) {
                                         setLocalTileState(tx, ty, 0, 0);
+                                        int idx = ty * worldW + tx;
+                                        tileExtras.erase(idx);
+                                        std::lock_guard<std::mutex> lk(runtime.mu);
+                                        runtime.tileExtras.erase(idx);
                                     }
                                 }
                             } else if (pkt.packetType ==
                                        static_cast<std::uint8_t>(GamePacketType::ItemChangeObject)) {
                                 int changeType = static_cast<int>(pkt.netId);
-                                int itemNetId = pkt.targetNetId;
-                                int intData = static_cast<int>(pkt.value);
-                                int itemId = intData;
-                                if (itemId <= 0 || itemId > 30000) itemId = itemNetId;
+                                int itemId = static_cast<int>(pkt.value);
                                 int amount = (pkt.floatVariable >= 1.0f && pkt.floatVariable <= 10000.0f)
                                                  ? static_cast<int>(pkt.floatVariable) : 1;
                                 float fx = pkt.vectorX, fy = pkt.vectorY;
@@ -2217,38 +2495,27 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     fy = static_cast<float>(ty) * 32.0f + 16.0f;
                                     hasDropPos = true;
                                 }
-                                auto spawnDrop = [&](std::uint32_t id) {
-                                    if (itemId <= 0) return;
-                                    for (auto& d : drops) {
-                                        if (d.netId == id) {
-                                            d.itemId = itemId; d.x = tx; d.y = ty; d.px = fx; d.py = fy;
-                                            d.hasPos = hasDropPos; d.amount = amount;
-                                            return;
-                                        }
+                                if (changeType == -1) {
+                                    ++dropIdCounter;
+                                    if (itemId > 0 && itemId <= 65535) {
+                                        drops.push_back({ dropIdCounter, itemId, tx, ty, fx, fy, hasDropPos, amount });
                                     }
-                                    drops.push_back({ id, itemId, tx, ty, fx, fy, hasDropPos, amount });
-                                };
-                                if (changeType == -1 || changeType == 0 || changeType == -2 ||
-                                    (changeType > 0 && itemNetId == -1)) {
-                                    std::uint32_t id = 0;
-                                    if (changeType > 0) {
-                                        id = static_cast<std::uint32_t>(changeType);
-                                        if (id > dropIdCounter) dropIdCounter = id;
-                                    } else {
-                                        ++dropIdCounter;
-                                        id = dropIdCounter;
-                                    }
-                                    spawnDrop(id);
                                 } else if (changeType == -3) {
+                                    std::uint32_t uid = static_cast<std::uint32_t>(pkt.targetNetId);
                                     for (auto& d : drops) {
-                                        if (d.itemId == itemId && ((d.x == tx && d.y == ty) ||
-                                            (hasDropPos && d.px == fx && d.py == fy))) {
-                                            d.amount = amount;
-                                            break;
-                                        }
+                                        if (d.netId != uid) continue;
+                                        if (itemId > 0 && itemId <= 65535) d.itemId = itemId;
+                                        d.x = tx; d.y = ty; d.px = fx; d.py = fy;
+                                        d.hasPos = hasDropPos; d.amount = amount;
+                                        break;
                                     }
+                                } else if (changeType == -2) {
+                                    std::uint32_t uid = static_cast<std::uint32_t>(pkt.value);
+                                    drops.erase(std::remove_if(drops.begin(), drops.end(),
+                                        [uid](const BotDrop& d) { return d.netId == uid; }), drops.end());
+                                    pendingCollected.erase(uid);
                                 } else if (changeType > 0) {
-                                    std::uint32_t uid = static_cast<std::uint32_t>(intData > 0 ? intData : itemNetId);
+                                    std::uint32_t uid = static_cast<std::uint32_t>(pkt.value);
                                     int collectedItem = 0, collectedAmount = 0;
                                     for (const auto& d : drops) {
                                         if (d.netId == uid) {
@@ -2257,20 +2524,19 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                             break;
                                         }
                                     }
-                                    if (collectedItem <= 0) {
-                                        auto pc = pendingCollected.find(uid);
-                                        if (pc != pendingCollected.end()) {
-                                            collectedItem = pc->second.first;
-                                            collectedAmount = pc->second.second;
-                                        }
+                                    auto pc = pendingCollected.find(uid);
+                                    bool wasPending = pc != pendingCollected.end();
+                                    if (collectedItem <= 0 && wasPending) {
+                                        collectedItem = pc->second.itemId;
+                                        collectedAmount = pc->second.amount;
                                     }
                                     pendingCollected.erase(uid);
                                     drops.erase(std::remove_if(drops.begin(), drops.end(),
                                         [uid](const BotDrop& d) { return d.netId == uid; }), drops.end());
-                                    if (changeType == static_cast<int>(selfNetId) && collectedItem > 0) {
+                                    if (collectedItem > 0 && changeType == static_cast<int>(selfNetId)) {
                                         int cur = invCount(collectedItem);
                                         int add = std::max(1, collectedAmount);
-                                        int next = std::min(255, cur + add);
+                                        int next = std::min(itemStackCap(collectedItem), cur + add);
                                         inventoryCounts[collectedItem] = next;
                                         runtime.DebugLog(true, "[INV] Collect uid=" + std::to_string(uid) +
                                                                " item=" + std::to_string(collectedItem) +
@@ -2357,6 +2623,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     }
                                     float sx = PipeFloatAt(fields, "posXY", 0, 0.0f);
                                     float sy = PipeFloatAt(fields, "posXY", 1, 0.0f);
+                                    bool hasSpawnPos = fields.count("posXY") != 0;
                                     int mstate = PipeIntAt(fields, "mstate", 0, 0);
                                     int smstate = PipeIntAt(fields, "smstate", 0, 0);
                                     if (!isLocalSpawn && spawnNetId != 0) {
@@ -2404,12 +2671,13 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                             std::lock_guard<std::mutex> lk(runtime.mu);
                                             if (runtime.growId.empty()) runtime.growId = Trim(fields["name"]);
                                         }
-                                        if (sx > 0.0f || sy > 0.0f) {
+                                        if (hasSpawnPos || sx > 0.0f || sy > 0.0f) {
                                             posPx = sx;
                                             posPy = sy;
                                             localTileX = static_cast<int>(std::floor(posPx / 32.0f));
                                             localTileY = static_cast<int>(std::floor(posPy / 32.0f));
                                             hasPos = true;
+                                            rotPosFresh = true;
                                         }
                                         storeRuntimePos();
                                     }
@@ -2478,12 +2746,16 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     const Variant* posVar = vl->Get(1);
                                     if (posVar && posVar->type == Variant::Type::Vec2) {
                                         if (selfNetId != 0 && pkt.netId == selfNetId) {
-                                            posPx = posVar->v2.x;
-                                            posPy = posVar->v2.y;
-                                            localTileX = static_cast<int>(std::floor(posPx / 32.0f));
-                                            localTileY = static_cast<int>(std::floor(posPy / 32.0f));
-                                            hasPos = true;
-                                            storeRuntimePos();
+                                            if (std::isfinite(posVar->v2.x) && std::isfinite(posVar->v2.y) &&
+                                                posVar->v2.x >= 0.0f && posVar->v2.y >= 0.0f) {
+                                                posPx = posVar->v2.x;
+                                                posPy = posVar->v2.y;
+                                                localTileX = static_cast<int>(std::floor(posPx / 32.0f));
+                                                localTileY = static_cast<int>(std::floor(posPy / 32.0f));
+                                                hasPos = true;
+                                                rotPosFresh = true;
+                                                storeRuntimePos();
+                                            }
                                         }
                                         if (pkt.netId != 0) {
                                             std::lock_guard<std::mutex> lk(runtime.mu);
@@ -2523,12 +2795,15 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     auto fields = ParsePipeFields(markup);
                                     std::string low = Lower(markup);
                                     std::string playtimeText = ParsePlaytimeFromDialog(markup);
-                                    if (!playtimeText.empty()) {
+                                    int levelValue = ParseLevelFromDialog(markup);
+                                    if (!playtimeText.empty() || levelValue > 0) {
                                         {
                                             std::lock_guard<std::mutex> lk(runtime.mu);
-                                            runtime.playtime = playtimeText;
+                                            if (!playtimeText.empty()) runtime.playtime = playtimeText;
+                                            if (levelValue > 0) runtime.level = levelValue;
                                         }
-                                        runtime.Log("Playtime: " + playtimeText);
+                                        if (!playtimeText.empty()) runtime.Log("Playtime: " + playtimeText);
+                                        if (levelValue > 0) runtime.Log("Level: " + std::to_string(levelValue));
                                     }
                                     BotPendingDialog kind = BotPendingDialog::None;
                                     std::uint32_t itemId = 0, count = 1;
@@ -2785,17 +3060,23 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         [&](const PendingPlace& p) { return p.deadline != 0 && nowTick > p.deadline; }),
                         pendingPlaces.end());
                 }
+                for (auto it = pendingCollected.begin(); it != pendingCollected.end(); ) {
+                    if (it->second.deadline != 0 && nowTick > it->second.deadline) it = pendingCollected.erase(it);
+                    else ++it;
+                }
 
                 if (playtimeWrenchTries > 0 && playtimeWrenchTries < 5 && nowTick >= playtimeWrenchNextMs) {
                     std::string pt;
+                    int lv = 0;
                     {
                         std::lock_guard<std::mutex> lk(runtime.mu);
                         pt = runtime.playtime;
+                        lv = runtime.level;
                     }
-                    if (pt.empty() && selfNetId != 0) {
+                    if ((pt.empty() || lv <= 0) && selfNetId != 0) {
                         client.Send(peer, MakeTextPacket("action|wrench\n|netid|" +
                                                          std::to_string(selfNetId) + "\n"), true);
-                        runtime.Log("Wrench self retry for playtime");
+                        runtime.Log("Wrench self retry for profile info");
                     }
                     ++playtimeWrenchTries;
                     playtimeWrenchNextMs = nowTick + 3000;
@@ -3014,60 +3295,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     spamIndex = 0;
                 }
 
-                // Auto collect — pixel-based Chebyshev radius from the bot's actual position.
-                if (cfgCopy.autoCollect && hasPos && !drops.empty()) {
-                    int delay = std::clamp(cfgCopy.collectDelayMs, 50, 1000);
-                    if (nowTick - lastCollectMs >= static_cast<std::uint64_t>(delay)) {
-                        lastCollectMs = nowTick;
-                        std::vector<BotDrop> snap = drops;
-                        int R = cfgCopy.collectRadius;
-                        if (R < 1) R = 1;
-                        if (R > 30) R = 30;
-                        float rPx = static_cast<float>(R) * 32.0f;
-                        float botX = hasPos ? posPx : (static_cast<float>(localTileX) * 32.0f + 16.0f);
-                        float botY = hasPos ? posPy : (static_cast<float>(localTileY) * 32.0f + 16.0f);
-                        int sent = 0, inRange = 0;
-                        float nearestDist = 1e30f;
-                        std::vector<std::uint32_t> done;
-                        for (const auto& d : snap) {
-                            if (!d.hasPos) continue;
-                            if (cfgCopy.antiTakeGems && d.itemId == 112) continue;
-                            if (std::find(cantTake.begin(), cantTake.end(), d.itemId) != cantTake.end()) continue;
-                            float dx = std::fabs(botX - d.px);
-                            float dy = std::fabs(botY - d.py);
-                            float distTiles = std::max(dx, dy) / 32.0f;
-                            if (distTiles < nearestDist) nearestDist = distTiles;
-                            if (dx > rPx || dy > rPx) continue;
-                            ++inRange;
-                            GameUpdatePacket cp{};
-                            cp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateObjectRequest);
-                            cp.netId = 0xFFFFFFFFu;
-                            cp.targetNetId = static_cast<std::int32_t>(d.netId);
-                            cp.value = d.netId;
-                            cp.vectorX = d.px;
-                            cp.vectorY = d.py;
-                            cp.intX = static_cast<int>(d.px / 32.0f);
-                            cp.intY = static_cast<int>(d.py / 32.0f);
-                            sendGame(cp);
-                            ++sent;
-                            pendingCollected[d.netId] = { d.itemId, d.amount };
-                            done.push_back(d.netId);
-                        }
-                        if (sent > 0) {
-                            drops.erase(std::remove_if(drops.begin(), drops.end(),
-                                [&](const BotDrop& d) {
-                                    return std::find(done.begin(), done.end(), d.netId) != done.end();
-                                }), drops.end());
-                            syncDrops();
-                            runtime.Log("Collect: " + std::to_string(sent) + "/" + std::to_string(inRange) +
-                                        " radius " + std::to_string(R) + " tiles at (" + std::to_string(localTileX) + "," +
-                                        std::to_string(localTileY) + ")");
-                        } else if (nowTick - lastCollectDiagMs >= 2000) {
-                            lastCollectDiagMs = nowTick;
-                            runtime.Log("Collect: 0 in radius " + std::to_string(R) + " tiles (" + std::to_string(snap.size()) +
-                                        " tracked, nearest " + std::to_string(nearestDist) + " tiles)");
-                        }
-                    }
+                const bool rotationActive = cfgCopy.rotationEnabled && !cfgCopy.bfIdEnabled;
+                if (!rotationActive) {
+                    rotationAutoCollect(cfgCopy, cantTake, nowTick, false);
                 }
 
                 bool anyBox = false;
@@ -3087,8 +3317,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                     return true;
                 };
-                if (cfgCopy.autoFarm && hasPos && worldW > 0 && worldH > 0 && !tiles.empty() && cfgCopy.itemId > 0 &&
-                    anyBox && (cfgCopy.put || cfgCopy.breakBlocks)) {
+                if (!rotationActive && cfgCopy.autoFarm && hasPos && worldW > 0 && worldH > 0 &&
+                    !tiles.empty() && cfgCopy.itemId > 0 && anyBox && (cfgCopy.put || cfgCopy.breakBlocks)) {
                     int best = -1;
                     std::uint64_t bestNext = UINT64_MAX;
                     int bx = 0, by = 0;
@@ -3165,7 +3395,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         }
                     }
                 }
-                if (cfgCopy.rotationEnabled) rotationTick(cfgCopy, nowTick);
+                if (cfgCopy.rotationEnabled) rotationTick(cfgCopy, cantTake, nowTick);
                 if (cfgCopy.bfIdEnabled) {
                     bfActive = true;
                     bfIdTick(cfgCopy, nowTick);

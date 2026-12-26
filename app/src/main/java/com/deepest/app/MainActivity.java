@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
         ensureItemsAsset();
         initialized = NativeBridge.init(getFilesDir().getAbsolutePath(), getCacheDir().getAbsolutePath());
         if (!initialized) Log.w("Deepest", "items.dat could not be loaded");
+        DiscordPresence.initialize(this);
 
         Ui.init(this);
         setContentView(buildRoot());
@@ -118,6 +119,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        DiscordPresence.attach(this);
         updateScreenSize();
         if (pendingOverlay && Settings.canDrawOverlays(this)) {
             pendingOverlay = false;
@@ -135,6 +137,12 @@ public class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         handler.removeCallbacks(ticker);
+    }
+
+    @Override
+    protected void onDestroy() {
+        DiscordPresence.shutdown();
+        super.onDestroy();
     }
 
     @Override
@@ -301,6 +309,7 @@ public class MainActivity extends Activity {
             selected = 0;
         }
         updateTopBar();
+        DiscordPresence.updateBotCount(snap.bots.size());
         if (currentScreen != null) currentScreen.refresh();
     }
 

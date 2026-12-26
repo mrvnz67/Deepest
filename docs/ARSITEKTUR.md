@@ -1,4 +1,4 @@
-# Deepest Architecture
+﻿# Deepest Architecture
 
 This document explains how the Java UI, JNI, C++20 engine, Lua executor, and persistence layer fit together.
 
@@ -30,8 +30,8 @@ NativeBridge.snapshot()
 
 Each `TabScreen` implements:
 
-- `build()` — creates views once.
-- `refresh()` — called every tick; must be cheap and only rebuild when the signature changes.
+- `build()` â€” creates views once.
+- `refresh()` â€” called every tick; must be cheap and only rebuild when the signature changes.
 
 Main tabs (`TAB_NAMES`): `Bots`, `Lists`, `Proxy`, `Automation`, `Executor`, `ItemsDB`.
 
@@ -83,7 +83,7 @@ Native also writes a snapshot mirror to `<filesDir>/live_snapshot.json` (throttl
 **`BotRuntime`** (live state, guarded by `mu`):
 
 - Connection state: `status`, `world`, `error`, `inWorld`, `loginRejected`, `autoDisconnected`.
-- Stats: `gems`, `ping`, `playtime`.
+- Stats: `gems`, `ping`, `playtime`, `level`.
 - World: `tiles`, `tileBg`, `tileExtras`, `worldWidth`, `worldHeight`, `worldVersion`, local position.
 - Entities: drops, players, NPCs, inventory, objects.
 - Logs: `logs`, `debugLog`.
@@ -92,7 +92,7 @@ Native also writes a snapshot mirror to `<filesDir>/live_snapshot.json` (throttl
 
 ### One Thread per Bot
 
-`MultiBotManager::StartBot` → `RunBotSession`:
+`MultiBotManager::StartBot` â†’ `RunBotSession`:
 
 1. Loop login and obtain a token.
 2. `RunConnectedChain`: connect ENet and follow redirects up to **6 legs**.
@@ -151,9 +151,9 @@ The proxy is configured globally via `SetDiHttpProxy` / `SetGlobalHttpProxy`.
 
 When `SendMapData` arrives, `ParseMapData` fills:
 
-- `runtime->tiles` — foreground tiles.
-- `runtime->tileBg` — background tiles.
-- `runtime->tileExtras` — tile extras (door, sign, lock, seed, etc.).
+- `runtime->tiles` â€” foreground tiles.
+- `runtime->tileBg` â€” background tiles.
+- `runtime->tileExtras` â€” tile extras (door, sign, lock, seed, etc.).
 - `worldWidth`, `worldHeight`, `worldVersion`.
 
 Tile updates (`SendTileUpdateData`, `SendTileUpdateDataMultiple`, `TileChangeRequest`) refresh tiles and related extras.
@@ -189,10 +189,10 @@ Do not add speculative parsers without verifying the packet format from the game
 
 ### Callbacks and Hooks
 
-- `AddCallback(name, event, fn)` — register a named callback.
-- `AddHook(event, name, fn)` — register a hook for an event (`OnPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`).
-- `RemoveCallback` / `RemoveCallbacks` — remove callbacks.
-- `runThread(fn)` — additional Lua thread; `killThread`, `killAllThreads`, `getThreadsID`.
+- `AddCallback(name, event, fn)` â€” register a named callback.
+- `AddHook(event, name, fn)` â€” register a hook for an event (`OnPacket`, `OnVarlist`, `OnRender`, `OnJoinWorld`, `OnUpdate`, `OnRawPacket`, `OnIncomingRawPacket`).
+- `RemoveCallback` / `RemoveCallbacks` â€” remove callbacks.
+- `runThread(fn)` â€” additional Lua thread; `killThread`, `killAllThreads`, `getThreadsID`.
 
 ### Stopping
 
@@ -234,7 +234,7 @@ Add the source to `add_library(deepest SHARED ...)` in `app/src/main/cpp/CMakeLi
 
 ### Adding a Snapshot Field
 
-Add it in `BuildSnapshot` (copy under the lock, escape strings) → parse in `Snapshot.java` → display it on the screen.
+Add it in `BuildSnapshot` (copy under the lock, escape strings) â†’ parse in `Snapshot.java` â†’ display it on the screen.
 
 Build details: [BUILD.md](BUILD.md)  
 Lua API details: [LUA_API.md](LUA_API.md)

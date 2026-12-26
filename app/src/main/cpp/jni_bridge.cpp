@@ -56,8 +56,9 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     I("rotationBreakDelayMs", a.rotationBreakDelayMs); I("rotationFloatDelayMs", a.rotationFloatDelayMs);
     I("rotationStaticDelayMs", a.rotationStaticDelayMs); I("rotationPnbDelayMs", a.rotationPnbDelayMs);
     I("rotationPlantDelayMs", a.rotationPlantDelayMs); I("rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+    I("rotationPunchDelayMs", a.rotationPunchDelayMs); I("rotationMaxBlock", a.rotationMaxBlock);
     I("rotationWidth", a.rotationWidth); I("rotationDirection", a.rotationDirection);
-    I("rotationHoldLimit", a.rotationHoldLimit); I("rotationSeedThreshold", a.rotationSeedThreshold);
+    I("rotationHoldLimit", a.rotationHoldLimit);
     B("rotationDropWTW", a.rotationDropWTW); I("rotationDropTileId", a.rotationDropTileId);
     I("rotationDoorBlockId", a.rotationDoorBlockId); I("rotationDoorDelayMs", a.rotationDoorDelayMs);
     I("rotationToDrop", a.rotationToDrop); I("rotationToGet", a.rotationToGet);
@@ -127,10 +128,11 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.rotationPnbDelayMs = JsonInt(m, "rotationPnbDelayMs", a.rotationPnbDelayMs);
     a.rotationPlantDelayMs = JsonInt(m, "rotationPlantDelayMs", a.rotationPlantDelayMs);
     a.rotationHarvestDelayMs = JsonInt(m, "rotationHarvestDelayMs", a.rotationHarvestDelayMs);
+    a.rotationPunchDelayMs = JsonInt(m, "rotationPunchDelayMs", a.rotationPunchDelayMs);
+    a.rotationMaxBlock = JsonInt(m, "rotationMaxBlock", a.rotationMaxBlock);
     a.rotationWidth = JsonInt(m, "rotationWidth", a.rotationWidth);
     a.rotationDirection = JsonInt(m, "rotationDirection", a.rotationDirection);
     a.rotationHoldLimit = JsonInt(m, "rotationHoldLimit", a.rotationHoldLimit);
-    a.rotationSeedThreshold = JsonInt(m, "rotationSeedThreshold", a.rotationSeedThreshold);
     a.rotationDropWTW = JsonBool(m, "rotationDropWTW", a.rotationDropWTW);
     a.rotationDropTileId = JsonInt(m, "rotationDropTileId", a.rotationDropTileId);
     a.rotationDoorBlockId = JsonInt(m, "rotationDoorBlockId", a.rotationDoorBlockId);
@@ -210,6 +212,7 @@ std::string BuildSnapshot() {
         std::string status = "Idle", world, error, luaStatus = "Idle";
         std::string growId;
         std::string playtime;
+        int level = 0;
         std::vector<std::string> logs;
         int worldW = 0, worldH = 0, bfAttempts = 0, bfFound = 0;
         std::string bfStatus, bfLastFound;
@@ -232,6 +235,7 @@ std::string BuildSnapshot() {
             luaStatus = bot.runtime->luaStatus;
             growId = bot.runtime->growId;
             playtime = bot.runtime->playtime;
+            level = bot.runtime->level;
             tileX = bot.runtime->localTileX;
             tileY = bot.runtime->localTileY;
             posX = bot.runtime->posX;
@@ -270,6 +274,7 @@ std::string BuildSnapshot() {
         j += "\"ping\":" + std::to_string(ping) + ",";
         j += "\"growId\":\"" + JsonEscapeStr(growId) + "\",";
         j += "\"playtime\":\"" + JsonEscapeStr(playtime) + "\",";
+        j += "\"level\":" + std::to_string(level) + ",";
         j += "\"hasPos\":" + std::string(hasPos ? "true" : "false") + ",";
         j += "\"tileX\":" + std::to_string(tileX) + ",";
         j += "\"tileY\":" + std::to_string(tileY) + ",";

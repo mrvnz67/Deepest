@@ -28,6 +28,7 @@ public final class Snapshot {
         public int ping;
         public String growId = "";
         public String playtime = "";
+        public int level;
         public boolean hasPos;
         public int tileX;
         public int tileY;
@@ -120,6 +121,7 @@ public final class Snapshot {
                     b.ping = rt.optInt("ping", 0);
                     b.growId = rt.optString("growId", "");
                     b.playtime = rt.optString("playtime", "");
+                    b.level = rt.optInt("level", 0);
                     b.hasPos = rt.optBoolean("hasPos", false);
                     b.tileX = rt.optInt("tileX", 0);
                     b.tileY = rt.optInt("tileY", 0);

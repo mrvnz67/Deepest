@@ -24,6 +24,7 @@ public class ProfileScreen {
     private TextView infoPos;
     private TextView infoWorld;
     private TextView infoGems;
+    private TextView infoLevel;
     private TextView infoPlaytime;
     private EditText worldInput;
     private TextView speedLabel;
@@ -68,6 +69,7 @@ public class ProfileScreen {
         infoPos = null;
         infoWorld = null;
         infoGems = null;
+        infoLevel = null;
         infoPlaytime = null;
         worldInput = null;
         speedLabel = null;
@@ -111,8 +113,8 @@ public class ProfileScreen {
         if (twoCol) {
             LinearLayout row1 = Ui.row(act);
             row1.setGravity(Gravity.TOP);
-            row1.addView(infoCard, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            LinearLayout.LayoutParams m1 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            row1.addView(infoCard, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            LinearLayout.LayoutParams m1 = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             m1.leftMargin = Ui.dp(8);
             row1.addView(moveCard, m1);
             host.addView(row1, Ui.matchWidth());
@@ -120,8 +122,8 @@ public class ProfileScreen {
 
             LinearLayout row2 = Ui.row(act);
             row2.setGravity(Gravity.TOP);
-            row2.addView(prefCard, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            LinearLayout.LayoutParams m2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            row2.addView(prefCard, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            LinearLayout.LayoutParams m2 = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             m2.leftMargin = Ui.dp(8);
             row2.addView(intervalsCard, m2);
             host.addView(row2, Ui.matchWidth());
@@ -234,6 +236,8 @@ public class ProfileScreen {
         kv.addView(kvRow("Position", infoPos = Ui.text(act, posLabel(b), 12f, Ui.TEXT, false)));
         kv.addView(kvRow("World", infoWorld = Ui.text(act, b.world.isEmpty() ? "-" : b.world, 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Gems / Ping", infoGems = Ui.text(act, b.gems + "  |  " + b.ping + " ms", 12f, Ui.TEXT, false)));
+        kv.addView(kvRow("Level", infoLevel = Ui.text(act,
+                b.level > 0 ? String.valueOf(b.level) : "-", 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Playtime", infoPlaytime = Ui.text(act,
                 b.playtime == null || b.playtime.isEmpty() ? "-" : b.playtime, 12f, Ui.TEXT, false)));
         infoCard.addView(kv, Ui.matchWidth());
@@ -288,15 +292,16 @@ public class ProfileScreen {
             moveSpeed = v / 10f;
             if (speedLabel != null) speedLabel.setText(String.format(java.util.Locale.US, "%.1fx", moveSpeed));
         }), Ui.lp(0, Ui.dp(28), 1f));
-        speedRow.addView(speedLabel, Ui.lp(Ui.dp(36), ViewGroup.LayoutParams.WRAP_CONTENT));
+        speedLabel.setGravity(Gravity.END);
+        speedRow.addView(speedLabel, Ui.lp(Ui.dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(speedRow, Ui.matchWidth());
         return card;
     }
 
     private View moveCell(View v, int bs, int gap) {
         LinearLayout.LayoutParams lp = Ui.lp(Ui.dp(bs), Ui.dp(bs));
-        lp.leftMargin = Ui.dp(gap);
-        lp.rightMargin = Ui.dp(gap);
+        int m = Ui.dp(Math.max(1, gap / 2));
+        lp.setMargins(m, m, m, m);
         v.setLayoutParams(lp);
         return v;
     }
@@ -431,7 +436,7 @@ public class ProfileScreen {
                 pushAutomation(idx);
             }
         });
-        r.addView(sw, Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        r.addView(sw, Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
         r.addView(Ui.label(act, name, Ui.TEXT_SECONDARY, 12f), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         EditText field = Ui.numberInput(act, "", value);
         Ui.bindInt(field, v -> {
@@ -491,6 +496,9 @@ public class ProfileScreen {
         if (infoPos != null) infoPos.setText(posLabel(b));
         if (infoWorld != null) infoWorld.setText(b.world == null || b.world.isEmpty() ? "-" : b.world);
         if (infoGems != null) infoGems.setText(b.gems + "  |  " + b.ping + " ms");
+        if (infoLevel != null) {
+            infoLevel.setText(b.level > 0 ? String.valueOf(b.level) : "-");
+        }
         if (infoPlaytime != null) {
             infoPlaytime.setText(b.playtime == null || b.playtime.isEmpty() ? "-" : b.playtime);
         }

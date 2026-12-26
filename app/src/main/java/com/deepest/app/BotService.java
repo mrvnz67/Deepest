@@ -230,6 +230,7 @@ public class BotService extends Service {
     private void refreshSnap() {
         try {
             snap = Snapshot.load();
+            DiscordPresence.updateBotCount(snap.bots.size());
         } catch (Exception ignored) {}
     }
 

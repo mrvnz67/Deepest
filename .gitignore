@@ -9,6 +9,9 @@ app/build/
 app/.cxx/
 app/build/intermediates/cxx/
 
+# Proprietary Discord Social SDK (place locally)
+app/libs/*.aar
+
 # Local machine config
 local.properties
 
