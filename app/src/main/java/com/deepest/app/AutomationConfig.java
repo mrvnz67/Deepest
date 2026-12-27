@@ -81,6 +81,19 @@ public final class AutomationConfig {
     public int moveTargetY = 0;
     public int moveStepDelayMs = 150;
 
+    public boolean plantEnabled = false;
+    public int plantSeedId = 3;
+    public String plantWorld = "";
+    public String plantStorageWorld = "";
+    public int plantDelayMs = 250;
+    public int plantStorageDelayMs = 500;
+
+    public boolean harvestEnabled = false;
+    public int harvestTreeId = 3;
+    public String harvestWorld = "";
+    public String harvestStorageWorld = "";
+    public int harvestDelayMs = 250;
+
     public static AutomationConfig fromJson(JSONObject o) {
         AutomationConfig a = new AutomationConfig();
         if (o == null) return a;
@@ -162,6 +175,17 @@ public final class AutomationConfig {
         a.moveTargetX = o.optInt("moveTargetX", a.moveTargetX);
         a.moveTargetY = o.optInt("moveTargetY", a.moveTargetY);
         a.moveStepDelayMs = o.optInt("moveStepDelayMs", a.moveStepDelayMs);
+        a.plantEnabled = o.optBoolean("plantEnabled", a.plantEnabled);
+        a.plantSeedId = o.optInt("plantSeedId", a.plantSeedId);
+        a.plantWorld = o.optString("plantWorld", a.plantWorld);
+        a.plantStorageWorld = o.optString("plantStorageWorld", a.plantStorageWorld);
+        a.plantDelayMs = o.optInt("plantDelayMs", a.plantDelayMs);
+        a.plantStorageDelayMs = o.optInt("plantStorageDelayMs", a.plantStorageDelayMs);
+        a.harvestEnabled = o.optBoolean("harvestEnabled", a.harvestEnabled);
+        a.harvestTreeId = o.optInt("harvestTreeId", a.harvestTreeId);
+        a.harvestWorld = o.optString("harvestWorld", a.harvestWorld);
+        a.harvestStorageWorld = o.optString("harvestStorageWorld", a.harvestStorageWorld);
+        a.harvestDelayMs = o.optInt("harvestDelayMs", a.harvestDelayMs);
         return a;
     }
 
@@ -245,6 +269,17 @@ public final class AutomationConfig {
             o.put("moveTargetX", moveTargetX);
             o.put("moveTargetY", moveTargetY);
             o.put("moveStepDelayMs", moveStepDelayMs);
+            o.put("plantEnabled", plantEnabled);
+            o.put("plantSeedId", plantSeedId);
+            o.put("plantWorld", plantWorld);
+            o.put("plantStorageWorld", plantStorageWorld);
+            o.put("plantDelayMs", plantDelayMs);
+            o.put("plantStorageDelayMs", plantStorageDelayMs);
+            o.put("harvestEnabled", harvestEnabled);
+            o.put("harvestTreeId", harvestTreeId);
+            o.put("harvestWorld", harvestWorld);
+            o.put("harvestStorageWorld", harvestStorageWorld);
+            o.put("harvestDelayMs", harvestDelayMs);
         } catch (Exception ignored) {}
         return o;
     }

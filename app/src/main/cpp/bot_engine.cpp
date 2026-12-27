@@ -824,6 +824,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         enum class RotState { Init, Warp, Sync, CheckBp, PutBreak, Plant, Harvest, Recovery, Idle };
         enum class RotAction { None, Move, PlaceBlock, BreakBlock, PlantSeed, HarvestTree };
         enum class RotActStatus { Idle, Pending, Confirmed, Failed, Timeout };
+        enum class ExtMode { None, Plant, Harvest };
+        enum class ExtState { Init, Warp, Sync, Work, Storage, Drop, Wait };
         RotState rotState = RotState::Init;
         RotAction rotAction = RotAction::None;
         RotActStatus rotActStatus = RotActStatus::Idle;
@@ -846,6 +848,24 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int rotWarpTries = 0;
         bool rotEnabledPrev = false;
         bool rotMapPending = false;
+        ExtMode extMode = ExtMode::None;
+        ExtState extState = ExtState::Init;
+        ExtState extAfterWarp = ExtState::Work;
+        bool extMapPending = false;
+        std::uint64_t extStateAt = 0;
+        std::uint64_t extNextAt = 0;
+        std::uint64_t extLastLog = 0;
+        std::uint64_t extDropSentAt = 0;
+        int extDropItem = 0;
+        int extDropTries = 0;
+        bool extDropSent = false;
+        std::uint64_t extRestockAt = 0;
+        bool extSeedTaken = false;
+        std::string extWarpTarget;
+        std::string extWarpNorm;
+        std::string extCfgFarm;
+        std::string extCfgStorage;
+        int extCfgSeed = -1;
         std::string rotPendingWorld;
         std::string rotPendingId;
         std::unordered_map<int, std::uint64_t> rotSkipUntil;
@@ -1338,7 +1358,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (peer) client.Send(peer, MakeTextPacket(text), true);
         };
         auto rotationAutoCollect = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
-                                       std::uint64_t now, bool force) -> bool {
+                                       std::uint64_t now, bool force, int onlyItem) -> bool {
             if ((!force && !cfg.autoCollect) || !hasPos || drops.empty()) return false;
             int delay = std::clamp(cfg.collectDelayMs, 50, 1000);
             if (now - lastCollectMs < static_cast<std::uint64_t>(delay)) return false;
@@ -1354,6 +1374,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 if (!d.hasPos) continue;
                 if (pendingCollected.count(d.netId)) continue;
                 if (d.seenAt != 0 && now < d.seenAt + 250) continue;
+                if (onlyItem > 0 && d.itemId != onlyItem) continue;
                 if (cfg.antiTakeGems && d.itemId == 112) continue;
                 if (std::find(cantTake.begin(), cantTake.end(), d.itemId) != cantTake.end()) continue;
                 float dx = std::fabs(botX - d.px);
@@ -1400,7 +1421,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             std::size_t bar = value.find('|');
             return NormalizeWorldName(bar == std::string::npos ? value : value.substr(0, bar));
         };
-        auto rotRequestWarpTo = [&](const std::string& target) -> bool {
+        auto rotRequestWarpTo = [&](const std::string& target, const char* tag) -> bool {
             if (target.empty()) return false;
             if (!rotPendingWorld.empty()) return false;
             std::string world, id;
@@ -1412,7 +1433,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             std::string request = rotPendingWorld;
             if (!id.empty()) request += "|" + id;
             runtime.RequestWarp(request);
-            runtime.Log("Rotation warp: " + request);
+            runtime.Log(std::string(tag) + " warp: " + request);
             return true;
         };
         auto rotZigzagScan = [&](auto&& visit) {
@@ -1481,35 +1502,127 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         };
         auto rotOnMapLoaded = [&]() {
             rotMapPending = true;
+            extMapPending = true;
         };
         auto rotationTick = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake, std::uint64_t now) {
-            if (!cfg.rotationEnabled || cfg.bfIdEnabled) {
+            const bool extPlant = cfg.plantEnabled && !cfg.bfIdEnabled;
+            const bool extHarvest = cfg.harvestEnabled && !cfg.bfIdEnabled && !extPlant;
+            const ExtMode reqExt = extPlant ? ExtMode::Plant : (extHarvest ? ExtMode::Harvest : ExtMode::None);
+            if ((!cfg.rotationEnabled && reqExt == ExtMode::None) || cfg.bfIdEnabled) {
                 rotMapPending = false;
+                extMapPending = false;
                 if (rotEnabledPrev) {
                     rotEnabledPrev = false;
                     rotResetCycle();
                     runtime.Log("Rot: disabled");
                 }
+                if (extMode != ExtMode::None) {
+                    extMode = ExtMode::None;
+                    extState = ExtState::Init;
+                    extRestockAt = 0;
+                    extSeedTaken = false;
+                    extCfgSeed = -1;
+                    extCfgFarm.clear();
+                    extCfgStorage.clear();
+                    rotResetCycle();
+                    runtime.Log("Ext: disabled");
+                }
                 return;
             }
-            if (!rotEnabledPrev) {
-                rotEnabledPrev = true;
-                rotResetCycle();
+            if (reqExt != ExtMode::None) {
                 rotMapPending = false;
-                rotState = RotState::Init;
-                rotNextAt = 0;
-                runtime.Log("Rot: enabled");
-            }
-            if (rotMapPending) {
-                rotMapPending = false;
-                rotResetCycle();
                 if (rotEnabledPrev) {
-                    rotState = RotState::Sync;
-                    rotStateAt = now;
-                    runtime.Log("Rot: map loaded -> SYNC");
+                    rotEnabledPrev = false;
+                    rotResetCycle();
+                    runtime.Log(std::string("Rot: paused for ") +
+                                (reqExt == ExtMode::Plant ? "Plant" : "Harvest"));
+                }
+                if (extMode != reqExt) {
+                    extMode = reqExt;
+                    extState = ExtState::Init;
+                    extAfterWarp = ExtState::Work;
+                    extMapPending = false;
+                    extDropItem = 0;
+                    extDropTries = 0;
+                    extDropSent = false;
+                    extDropSentAt = 0;
+                    extRestockAt = 0;
+                    extSeedTaken = false;
+                    extStateAt = extNextAt = extLastLog = 0;
+                    extWarpTarget.clear();
+                    extWarpNorm.clear();
+                    extCfgSeed = -1;
+                    extCfgFarm.clear();
+                    extCfgStorage.clear();
+                    rotResetCycle();
+                    runtime.Log(std::string(extMode == ExtMode::Plant ? "Plant" : "Harvest") + ": enabled");
+                }
+            } else {
+                extMapPending = false;
+                if (extMode != ExtMode::None) {
+                    extMode = ExtMode::None;
+                    extState = ExtState::Init;
+                    extDropItem = 0;
+                    extDropTries = 0;
+                    extDropSent = false;
+                    extDropSentAt = 0;
+                    extRestockAt = 0;
+                    extSeedTaken = false;
+                    extCfgSeed = -1;
+                    extCfgFarm.clear();
+                    extCfgStorage.clear();
+                    rotResetCycle();
+                    runtime.Log("Ext: disabled");
+                }
+                if (!rotEnabledPrev) {
+                    rotEnabledPrev = true;
+                    rotResetCycle();
+                    rotMapPending = false;
+                    rotState = RotState::Init;
+                    rotNextAt = 0;
+                    runtime.Log("Rot: enabled");
+                }
+                if (rotMapPending) {
+                    rotMapPending = false;
+                    rotResetCycle();
+                    if (rotEnabledPrev) {
+                        rotState = RotState::Sync;
+                        rotStateAt = now;
+                        runtime.Log("Rot: map loaded -> SYNC");
+                    }
+                }
+                rotationAutoCollect(cfg, cantTake, now, true, 0);
+            }
+
+            if (extMode != ExtMode::None) {
+                const bool extPlantCfg = extMode == ExtMode::Plant;
+                const std::string curFarm = extPlantCfg ? cfg.plantWorld : cfg.harvestWorld;
+                const std::string curStorage = extPlantCfg ? cfg.plantStorageWorld : cfg.harvestStorageWorld;
+                const int curSeed = std::clamp(extPlantCfg ? cfg.plantSeedId : cfg.harvestTreeId, 1, 50000);
+                if (extCfgSeed < 0) {
+                    extCfgFarm = curFarm;
+                    extCfgStorage = curStorage;
+                    extCfgSeed = curSeed;
+                } else if (curFarm != extCfgFarm || curStorage != extCfgStorage || curSeed != extCfgSeed) {
+                    extCfgFarm = curFarm;
+                    extCfgStorage = curStorage;
+                    extCfgSeed = curSeed;
+                    extState = ExtState::Init;
+                    extAfterWarp = ExtState::Work;
+                    extDropItem = 0;
+                    extDropTries = 0;
+                    extDropSent = false;
+                    extDropSentAt = 0;
+                    extRestockAt = 0;
+                    extSeedTaken = false;
+                    extMapPending = false;
+                    extWarpTarget.clear();
+                    extWarpNorm.clear();
+                    extStateAt = extNextAt = 0;
+                    rotResetCycle();
+                    runtime.Log("Ext: config changed, restart");
                 }
             }
-            rotationAutoCollect(cfg, cantTake, now, true);
 
             const int seedId = std::clamp(cfg.rotationSeedId, 1, 50000);
             const int blockId = std::clamp(cfg.rotationBlockId, 1, 50000);
@@ -1660,6 +1773,661 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 return false;
             };
 
+            if (extMode != ExtMode::None) {
+                const bool isPlant = extMode == ExtMode::Plant;
+                const char* tag = isPlant ? "Plant" : "Harvest";
+                const int extSeed = isPlant ? std::clamp(cfg.plantSeedId, 1, 50000)
+                                            : std::clamp(cfg.harvestTreeId, 1, 50000);
+                const int extBlock = std::max(1, extSeed - 1);
+                const std::uint64_t extPlantDelay = rotDelay(cfg.plantDelayMs);
+                const std::uint64_t extHarvestDelay = rotDelay(cfg.harvestDelayMs);
+                const std::uint64_t extStorageDelay = rotDelay(cfg.plantStorageDelayMs);
+                const std::string farmTarget = isPlant ? cfg.plantWorld : cfg.harvestWorld;
+                const std::string storageTarget = isPlant ? cfg.plantStorageWorld : cfg.harvestStorageWorld;
+                auto extLog = [&](const std::string& msg) { runtime.Log(std::string(tag) + ": " + msg); };
+                auto extTargetNorm = [&](const std::string& target) -> std::string {
+                    std::string world, id;
+                    rotSplitWorld(target, world, id);
+                    return NormalizeWorldName(world);
+                };
+                auto extInWorld = [&](const std::string& target, bool requireMap) -> bool {
+                    std::string norm = extTargetNorm(target);
+                    if (norm.empty() || !inWorld || rotMainName(worldName) != norm) return false;
+                    return !requireMap || (worldW > 0 && worldH > 0 && !tiles.empty());
+                };
+                auto extStateName = [](ExtState s) -> const char* {
+                    switch (s) {
+                        case ExtState::Init: return "INITIALIZE";
+                        case ExtState::Warp: return "WARP";
+                        case ExtState::Sync: return "SYNC";
+                        case ExtState::Work: return "WORK";
+                        case ExtState::Storage: return "STORAGE";
+                        case ExtState::Drop: return "DROP";
+                        case ExtState::Wait: return "WAIT";
+                    }
+                    return "?";
+                };
+                auto extEnter = [&](ExtState ns, const std::string& why) {
+                    extLog(std::string(extStateName(extState)) + " -> " + extStateName(ns) +
+                           " (" + why + ")");
+                    rotClearAction();
+                    extState = ns;
+                    extRestockAt = 0;
+                    extStateAt = now;
+                    extNextAt = 0;
+                    extLastLog = now;
+                    rotTargetX = rotTargetY = rotStandX = rotStandY = -1;
+                };
+                auto extBeginWarp = [&](const std::string& target, ExtState after,
+                                        const std::string& why) {
+                    std::string world, id;
+                    rotSplitWorld(target, world, id);
+                    std::string norm = NormalizeWorldName(world);
+                    if (norm.empty()) {
+                        if (now - extLastLog >= 3000) {
+                            extLastLog = now;
+                            extLog("missing world setting");
+                        }
+                        extState = ExtState::Wait;
+                        extNextAt = now + 1000;
+                        return;
+                    }
+                    extWarpTarget = target;
+                    extWarpNorm = norm;
+                    extAfterWarp = after;
+                    if (after == ExtState::Storage) extSeedTaken = false;
+                    rotPendingWorld.clear();
+                    rotPendingId.clear();
+                    rotPendingSince = 0;
+                    rotWarpTries = 0;
+                    extEnter(ExtState::Warp, why);
+                };
+                auto extPickPlant = [&](int& tx, int& ty) -> bool {
+                    tx = -1;
+                    ty = -1;
+                    for (int y = 0; y + 1 < worldH; ++y) {
+                        bool reverse = (y & 1) != 0;
+                        for (int i = 0; i < worldW; ++i) {
+                            int x = reverse ? (worldW - 1 - i) : i;
+                            if (getLocalTileId(x, y) != 0) continue;
+                            int below = getLocalTileId(x, y + 1);
+                            if (below == 0 || (below % 2) != 0) continue;
+                            auto sk = rotSkipUntil.find(y * worldW + x);
+                            if (sk != rotSkipUntil.end() && sk->second > now) continue;
+                            tx = x;
+                            ty = y;
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                auto extPickReady = [&](int& tx, int& ty, bool& anyReady) -> bool {
+                    anyReady = false;
+                    tx = -1;
+                    ty = -1;
+                    rotZigzagScan([&](int x, int y) -> bool {
+                        if (!rotReadyAt(x, y, extSeed)) return true;
+                        anyReady = true;
+                        auto sk = rotSkipUntil.find(y * worldW + x);
+                        if (sk != rotSkipUntil.end() && sk->second > now) return true;
+                        tx = x;
+                        ty = y;
+                        return false;
+                    });
+                    return tx >= 0;
+                };
+                auto extGoAct = [&](int tx, int ty, RotAction act, int item, bool tilePos,
+                                    const char* verb) {
+                    int dx = -1, dy = -1;
+                    if (!rotFindDestination(tx, ty, dx, dy)) {
+                        if (now - extLastLog >= 3000) {
+                            extLastLog = now;
+                            extLog(std::string(verb) + " no path to (" + std::to_string(tx) + "," +
+                                   std::to_string(ty) + "), using current pos");
+                        }
+                        dx = localTileX;
+                        dy = localTileY;
+                    }
+                    rotTargetX = tx;
+                    rotTargetY = ty;
+                    rotStandX = dx;
+                    rotStandY = dy;
+                    if (localTileX == dx && localTileY == dy) {
+                        if (act == RotAction::PlantSeed) {
+                            if (getLocalTileId(tx, ty) != 0) {
+                                extNextAt = now + 50;
+                                return;
+                            }
+                            int below = getLocalTileId(tx, ty + 1);
+                            if (below == 0 || (below % 2) != 0) {
+                                rotSkipUntil[ty * worldW + tx] = now + 500;
+                                extNextAt = now + 50;
+                                return;
+                            }
+                        } else if (act == RotAction::HarvestTree) {
+                            if (!rotReadyAt(tx, ty, extSeed)) {
+                                extNextAt = now + 100;
+                                return;
+                            }
+                        }
+                        rotActionAttempts = 0;
+                        rotStartTileAction(act, tx, ty, item, tileTimeout);
+                        if (tilePos) rotPunchAt(tx, ty, item, true);
+                        else rotPunchAt(tx, ty, 18, false);
+                        extLog(std::string(verb) + " send (" + std::to_string(tx) + "," +
+                               std::to_string(ty) + ") item=" + std::to_string(item));
+                        return;
+                    }
+                    int r = rotStartMove(dx, dy, false);
+                    if (r == 1) {
+                        extLog(std::string(verb) + " move -> (" + std::to_string(dx) + "," +
+                               std::to_string(dy) + ") for (" + std::to_string(tx) + "," +
+                               std::to_string(ty) + ")");
+                        return;
+                    }
+                    rotSkipUntil[ty * worldW + tx] = now + 5000;
+                    extLog(std::string(verb) + " move failed for (" + std::to_string(tx) + "," +
+                           std::to_string(ty) + ")");
+                    extNextAt = now + 150;
+                };
+
+                if (extMapPending) {
+                    extMapPending = false;
+                    rotResetCycle();
+                    extState = ExtState::Sync;
+                    extStateAt = now;
+                    extNextAt = 0;
+                    extLastLog = now;
+                    extLog("map loaded -> SYNC");
+                }
+
+                switch (extState) {
+                    case ExtState::Init: {
+                        if (Trim(farmTarget).empty()) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("farm world not set");
+                            }
+                            extState = ExtState::Wait;
+                            extNextAt = now + 1000;
+                            return;
+                        }
+                        extBeginWarp(farmTarget, ExtState::Work, "initialize");
+                        return;
+                    }
+                    case ExtState::Warp: {
+                        if (now < extNextAt) return;
+                        if (extInWorld(extWarpTarget, true)) {
+                            extLog("warp arrived in " + worldName + " map=" +
+                                   std::to_string(worldW) + "x" + std::to_string(worldH));
+                            rotPendingWorld.clear();
+                            rotPendingId.clear();
+                            rotPendingSince = 0;
+                            rotWarpTries = 0;
+                            extEnter(ExtState::Sync, "warp arrived");
+                            return;
+                        }
+                        if (!rotPendingWorld.empty()) {
+                            if (now - rotPendingSince <= 8000) return;
+                            extLog("warp timeout target=" + rotPendingWorld + " now=" + worldName);
+                            rotPendingWorld.clear();
+                            rotPendingId.clear();
+                            rotPendingSince = 0;
+                            ++rotWarpTries;
+                            if (rotWarpTries >= 3) {
+                                rotWarpTries = 0;
+                                extNextAt = now + 2000;
+                                extLog("warp retry limit reached, waiting 2s");
+                                return;
+                            }
+                        }
+                        if (!inWorld && !extWarpNorm.empty() &&
+                            rotMainName(worldName) == extWarpNorm) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("warp waiting for local spawn in " + worldName);
+                            }
+                            extNextAt = now + 200;
+                            return;
+                        }
+                        if (rotRequestWarpTo(extWarpTarget, tag)) {
+                            extNextAt = now + 150;
+                            return;
+                        }
+                        if (now - extLastLog >= 3000) {
+                            extLastLog = now;
+                            extLog("warp waiting (world missing/invalid)");
+                        }
+                        extNextAt = now + 500;
+                        return;
+                    }
+                    case ExtState::Sync: {
+                        if (now < extNextAt) return;
+                        if (!extInWorld(extWarpTarget, false)) {
+                            extEnter(ExtState::Warp, "not in target world");
+                            return;
+                        }
+                        if (worldW <= 0 || worldH <= 0 || tiles.empty()) {
+                            extNextAt = now + 200;
+                            return;
+                        }
+                        if (!hasPos || selfNetId == 0) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("SYNC waiting for local spawn");
+                            }
+                            extNextAt = now + 200;
+                            return;
+                        }
+                        if (!invSynced && now - extStateAt < 1500) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("SYNC waiting for server inventory");
+                            }
+                            extNextAt = now + 200;
+                            return;
+                        }
+                        if (now - extStateAt < 2000) {
+                            extNextAt = now + 100;
+                            return;
+                        }
+                        extEnter(extAfterWarp, "inventory synced map=" +
+                                 std::to_string(worldW) + "x" + std::to_string(worldH) +
+                                 " seeds=" + std::to_string(invCount(extSeed)) +
+                                 " blocks=" + std::to_string(invCount(extBlock)));
+                        return;
+                    }
+                    case ExtState::Work: {
+                        if (!isPlant) rotationAutoCollect(cfg, cantTake, now, true, 0);
+                        if (rotAction != RotAction::None) {
+                            int oc = rotPollAction();
+                            if (oc == 0) return;
+                            if (oc < 0) {
+                                RotAction failed = rotAction;
+                                if (rotActionAttempts < 3) {
+                                    if (failed == RotAction::Move) {
+                                        int r = rotStartMove(rotStandX, rotStandY, true);
+                                        if (r == 1) {
+                                            extLog("move retry #" +
+                                                   std::to_string(rotActionAttempts));
+                                            return;
+                                        }
+                                    } else if (isPlant) {
+                                        int fgNow = getLocalTileId(rotTx, rotTy);
+                                        if (fgNow == extSeed) {
+                                            extLog("plant confirmed late at (" +
+                                                   std::to_string(rotTx) + "," +
+                                                   std::to_string(rotTy) + ")");
+                                            rotClearAction();
+                                            extNextAt = now + extPlantDelay;
+                                            return;
+                                        }
+                                        if (fgNow != 0) {
+                                            extLog("plant tile occupied at (" +
+                                                   std::to_string(rotTx) + "," +
+                                                   std::to_string(rotTy) + "), skip");
+                                            rotClearAction();
+                                            extNextAt = now + 100;
+                                            return;
+                                        }
+                                        rotStartTileAction(failed, rotTx, rotTy, rotActionItem,
+                                                           tileTimeout);
+                                        rotPunchAt(rotTx, rotTy, rotActionItem, true);
+                                        extLog("plant retry #" +
+                                               std::to_string(rotActionAttempts));
+                                        return;
+                                    } else {
+                                        if (!rotReadyAt(rotTx, rotTy, extSeed)) {
+                                            extLog("harvest tree no longer ready, skip retry");
+                                            rotClearAction();
+                                            extNextAt = now + 100;
+                                            return;
+                                        }
+                                        rotStartTileAction(failed, rotTx, rotTy, extSeed,
+                                                           tileTimeout);
+                                        rotPunchAt(rotTx, rotTy, 18, false);
+                                        extLog("harvest retry #" +
+                                               std::to_string(rotActionAttempts));
+                                        return;
+                                    }
+                                }
+                                if (failed == RotAction::Move) {
+                                    extLog("move failed after " +
+                                           std::to_string(rotActionAttempts) + " attempts");
+                                    rotClearAction();
+                                    extNextAt = now + 300;
+                                    return;
+                                }
+                                int skx = rotTx;
+                                int sky = rotTy;
+                                if (skx >= 0 && sky >= 0 && skx < worldW && sky < worldH) {
+                                    rotSkipUntil[sky * worldW + skx] = now + 5000;
+                                }
+                                extLog(std::string(isPlant ? "plant" : "harvest") +
+                                       " failed after " + std::to_string(rotActionAttempts) +
+                                       " attempts; skip tile");
+                                rotClearAction();
+                                extNextAt = now + 150;
+                                return;
+                            }
+                            RotAction done = rotAction;
+                            if (done == RotAction::Move) {
+                                extLog("move confirmed at (" + std::to_string(rotStandX) + "," +
+                                       std::to_string(rotStandY) + ")");
+                                rotClearAction();
+                                extNextAt = now + 30;
+                            } else if (isPlant) {
+                                extLog("plant confirmed at (" + std::to_string(rotTx) + "," +
+                                       std::to_string(rotTy) + ") seeds=" +
+                                       std::to_string(invCount(extSeed)));
+                                rotClearAction();
+                                extNextAt = now + extPlantDelay;
+                            } else {
+                                extLog("harvest confirmed at (" + std::to_string(rotTx) + "," +
+                                       std::to_string(rotTy) + ")");
+                                rotationAutoCollect(cfg, cantTake, now, true, 0);
+                                rotClearAction();
+                                extNextAt = now + extHarvestDelay;
+                            }
+                            return;
+                        }
+                        if (now < extNextAt) return;
+                        if (isPlant) {
+                            int tx = -1, ty = -1;
+                            if (!extPickPlant(tx, ty)) {
+                                if (now - extLastLog >= 3000) {
+                                    extLastLog = now;
+                                    extLog("no plantable tile left, waiting");
+                                }
+                                extNextAt = now + 1000;
+                                return;
+                            }
+                            if (invCount(extSeed) <= 0) {
+                                if (Trim(storageTarget).empty()) {
+                                    if (now - extLastLog >= 3000) {
+                                        extLastLog = now;
+                                        extLog("no seeds and storage world not set");
+                                    }
+                                    extNextAt = now + 2000;
+                                    return;
+                                }
+                                if (extRestockAt == 0) {
+                                    extRestockAt = now + extStorageDelay;
+                                    extLog("no seeds, waiting " +
+                                           std::to_string(extStorageDelay) +
+                                           "ms before storage");
+                                    extNextAt = extRestockAt;
+                                    return;
+                                }
+                                extRestockAt = 0;
+                                extBeginWarp(storageTarget, ExtState::Storage,
+                                             "no seeds -> storage");
+                                return;
+                            }
+                            extRestockAt = 0;
+                            extGoAct(tx, ty, RotAction::PlantSeed, extSeed, true, "plant");
+                            return;
+                        }
+                        int blocks = invCount(extBlock);
+                        if (blocks >= 200) {
+                            if (Trim(storageTarget).empty()) {
+                                if (now - extLastLog >= 3000) {
+                                    extLastLog = now;
+                                    extLog("blocks=" + std::to_string(blocks) +
+                                           " but storage world not set");
+                                }
+                                extNextAt = now + 2000;
+                                return;
+                            }
+                            extDropItem = 0;
+                            extDropSent = false;
+                            extDropTries = 0;
+                            extBeginWarp(storageTarget, ExtState::Drop,
+                                         "blocks=" + std::to_string(blocks) + " >= 200");
+                            return;
+                        }
+                        int tx = -1, ty = -1;
+                        bool anyReady = false;
+                        if (!extPickReady(tx, ty, anyReady)) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog(anyReady ? "waiting skipped ready tree cooldown"
+                                                : "no ready tree, waiting");
+                            }
+                            extNextAt = now + 1000;
+                            return;
+                        }
+                        extGoAct(tx, ty, RotAction::HarvestTree, extSeed, false, "harvest");
+                        return;
+                    }
+                    case ExtState::Storage: {
+                        if (!isPlant) {
+                            extEnter(ExtState::Work, "storage not used");
+                            return;
+                        }
+                        if (rotAction != RotAction::None) {
+                            int oc = rotPollAction();
+                            if (oc == 0) return;
+                            if (oc < 0) {
+                                if (rotAction == RotAction::Move && rotActionAttempts < 3) {
+                                    int r = rotStartMove(rotStandX, rotStandY, true);
+                                    if (r == 1) {
+                                        extLog("collect move retry #" +
+                                               std::to_string(rotActionAttempts));
+                                        return;
+                                    }
+                                }
+                                rotClearAction();
+                                extNextAt = now + 150;
+                                return;
+                            }
+                            rotClearAction();
+                            extNextAt = now + 30;
+                            return;
+                        }
+                        if (now < extStateAt + extStorageDelay) return;
+                        if (extSeedTaken && invCount(extSeed) > 0) {
+                            extBeginWarp(farmTarget, ExtState::Work,
+                                         "seed in inventory -> farm");
+                            return;
+                        }
+                        if (now < extNextAt) return;
+                        const BotDrop* target = nullptr;
+                        float best = 1e30f;
+                        for (const auto& d : drops) {
+                            if (!d.hasPos || d.itemId != extSeed) continue;
+                            if (pendingCollected.count(d.netId)) continue;
+                            if (d.seenAt != 0 && now < d.seenAt + 250) continue;
+                            float ddx = std::fabs(posPx - d.px);
+                            float ddy = std::fabs(posPy - d.py);
+                            float dist = std::max(ddx, ddy) / 32.0f;
+                            if (dist < best) {
+                                best = dist;
+                                target = &d;
+                            }
+                        }
+                        if (!target) {
+                            if (now - extStateAt < 1500) {
+                                extNextAt = now + 100;
+                                return;
+                            }
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("no seed drops in storage, waiting for seed in inventory");
+                            }
+                            extNextAt = now + 1000;
+                            return;
+                        }
+                        if (best <= 5.0f) {
+                            if (rotationAutoCollect(cfg, cantTake, now, true, extSeed)) {
+                                extSeedTaken = true;
+                                extLog("seed drop collect sent, waiting inventory");
+                                extNextAt = now + 100;
+                                return;
+                            }
+                            if (now - extLastLog >= 2000) {
+                                extLastLog = now;
+                                extLog("waiting to collect seed drops");
+                            }
+                            extNextAt = now + 100;
+                            return;
+                        }
+                        int tx = static_cast<int>(target->px / 32.0f);
+                        int ty = static_cast<int>(target->py / 32.0f);
+                        int dx = -1, dy = -1;
+                        if (!rotFindDestination(tx, ty, dx, dy)) {
+                            if (now - extLastLog >= 3000) {
+                                extLastLog = now;
+                                extLog("no path to seed drop at (" + std::to_string(tx) + "," +
+                                       std::to_string(ty) + ")");
+                            }
+                            extNextAt = now + 1000;
+                            return;
+                        }
+                        if (localTileX == dx && localTileY == dy) {
+                            extNextAt = now + 100;
+                            return;
+                        }
+                        rotTargetX = tx;
+                        rotTargetY = ty;
+                        rotStandX = dx;
+                        rotStandY = dy;
+                        int r = rotStartMove(dx, dy, false);
+                        if (r == 1) return;
+                        if (now - extLastLog >= 3000) {
+                            extLastLog = now;
+                            extLog("cannot move to seed drop at (" + std::to_string(tx) + "," +
+                                   std::to_string(ty) + ")");
+                        }
+                        extNextAt = now + 300;
+                        return;
+                    }
+                    case ExtState::Drop: {
+                        if (isPlant) {
+                            extEnter(ExtState::Work, "drop not used");
+                            return;
+                        }
+                        if (rotAction != RotAction::None) rotClearAction();
+                        auto dialogBusy = [&]() -> bool {
+                            std::lock_guard<std::mutex> lk(runtime.mu);
+                            return runtime.pendingDialog != BotPendingDialog::None;
+                        };
+                        auto advanceDrop = [&]() {
+                            if (extDropItem == extSeed && invCount(extBlock) > 0) {
+                                extDropItem = extBlock;
+                            } else {
+                                extDropItem = 0;
+                            }
+                            extDropSent = false;
+                            extDropTries = 0;
+                            extNextAt = now + 100;
+                        };
+                        if (extDropItem == 0 && !extDropSent) {
+                            if (invCount(extSeed) > 0) {
+                                extDropItem = extSeed;
+                                extDropTries = 0;
+                                extNextAt = now + 100;
+                                return;
+                            }
+                            if (invCount(extBlock) > 0) {
+                                extDropItem = extBlock;
+                                extDropTries = 0;
+                                extNextAt = now + 100;
+                                return;
+                            }
+                            extLog("drops done -> back to farm");
+                            extBeginWarp(farmTarget, ExtState::Work, "drop done");
+                            return;
+                        }
+                        if (extDropItem == 0) {
+                            extDropSent = false;
+                            return;
+                        }
+                        if (now < extNextAt) return;
+                        if (!extDropSent) {
+                            if (dialogBusy()) {
+                                if (now - extLastLog >= 3000) {
+                                    extLastLog = now;
+                                    extLog("drop waiting dialog clear");
+                                }
+                                extNextAt = now + 100;
+                                return;
+                            }
+                            int cnt = invCount(extDropItem);
+                            if (cnt <= 0) {
+                                advanceDrop();
+                                return;
+                            }
+                            if (extDropTries >= 3) {
+                                extLog("drop failed after 3 tries item=" +
+                                       std::to_string(extDropItem) + " left=" +
+                                       std::to_string(cnt));
+                                advanceDrop();
+                                return;
+                            }
+                            {
+                                std::lock_guard<std::mutex> lk(runtime.mu);
+                                runtime.pendingDialog = BotPendingDialog::Drop;
+                                runtime.pendingItemId =
+                                    static_cast<std::uint32_t>(extDropItem);
+                                runtime.pendingCount = static_cast<std::uint32_t>(cnt);
+                            }
+                            char body[160];
+                            std::snprintf(body, sizeof(body), "action|drop\n|itemID|%d\n",
+                                          extDropItem);
+                            runtime.QueueText(2, body);
+                            extLog("drop item=" + std::to_string(extDropItem) + " count=" +
+                                   std::to_string(cnt));
+                            extDropSent = true;
+                            extDropSentAt = now;
+                            ++extDropTries;
+                            extNextAt = now + 200;
+                            return;
+                        }
+                        if (dialogBusy()) {
+                            if (now - extDropSentAt > 4000) {
+                                std::lock_guard<std::mutex> lk(runtime.mu);
+                                if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                                    runtime.pendingItemId ==
+                                        static_cast<std::uint32_t>(extDropItem)) {
+                                    runtime.pendingDialog = BotPendingDialog::None;
+                                }
+                                extLog("drop dialog timeout item=" +
+                                       std::to_string(extDropItem));
+                                extDropSent = false;
+                                extNextAt = now + 500;
+                                return;
+                            }
+                            extNextAt = now + 100;
+                            return;
+                        }
+                        if (now - extDropSentAt < 800) {
+                            extNextAt = now + 100;
+                            return;
+                        }
+                        if (invCount(extDropItem) <= 0) {
+                            extLog("drop confirmed item=" + std::to_string(extDropItem));
+                            advanceDrop();
+                            return;
+                        }
+                        if (now - extDropSentAt > 1500) {
+                            extDropSent = false;
+                            extNextAt = now + 100;
+                        } else {
+                            extNextAt = now + 100;
+                        }
+                        return;
+                    }
+                    case ExtState::Wait: {
+                        if (now < extNextAt) return;
+                        extState = ExtState::Init;
+                        extNextAt = 0;
+                        return;
+                    }
+                }
+                return;
+            }
+
             if (rotState != RotState::Init && rotState != RotState::Warp &&
                 rotState != RotState::Sync && rotState != RotState::Recovery &&
                 rotState != RotState::Idle && !inTarget(true)) {
@@ -1710,7 +2478,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         rotNextAt = now + 200;
                         return;
                     }
-                    if (rotRequestWarpTo(cfg.rotationWorld)) {
+                    if (rotRequestWarpTo(cfg.rotationWorld, "Rotation")) {
                         rotNextAt = now + 150;
                         return;
                     }
@@ -1822,7 +2590,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         if (done == RotAction::HarvestTree) {
                             runtime.Log("Rot: harvest confirmed at (" + std::to_string(dx) + "," +
                                         std::to_string(dy) + ")");
-                            rotationAutoCollect(cfg, cantTake, now, true);
+                            rotationAutoCollect(cfg, cantTake, now, true, 0);
                         } else {
                             runtime.Log(std::string("Rot: ") + rotActionName(done) + " confirmed at (" +
                                         std::to_string(dx) + "," + std::to_string(dy) + ")");
@@ -1939,7 +2707,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 runtime.Log("Rot: PUTBREAK punch confirmed late at (" +
                                             std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
                                 std::uint64_t breakStartedAt = rotActionAt;
-                                rotationAutoCollect(cfg, cantTake, now, true);
+                                rotationAutoCollect(cfg, cantTake, now, true, 0);
                                 rotClearAction();
                                 rotNextAt = std::max(now, breakStartedAt + breakDelay);
                                 return;
@@ -2001,7 +2769,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     std::to_string(invCount(blockId)) + " seeds=" +
                                     std::to_string(invCount(seedId)));
                         std::uint64_t breakStartedAt = rotActionAt;
-                        rotationAutoCollect(cfg, cantTake, now, true);
+                        rotationAutoCollect(cfg, cantTake, now, true, 0);
                         rotClearAction();
                         rotNextAt = std::max(now, breakStartedAt + breakDelay);
                         return;
@@ -2963,8 +3731,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 std::string rotWorld;
                 {
                     std::lock_guard<std::mutex> lk(runtime.mu);
-                    rotOn = runtime.automation.rotationEnabled && !runtime.automation.bfIdEnabled;
-                    rotWorld = runtime.automation.rotationWorld;
+                    const auto& au = runtime.automation;
+                    rotOn = au.rotationEnabled && !au.bfIdEnabled &&
+                            !au.plantEnabled && !au.harvestEnabled;
+                    rotWorld = au.rotationWorld;
                 }
                 std::string rotNorm;
                 if (rotOn && !Trim(rotWorld).empty()) {
@@ -3356,9 +4126,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     spamIndex = 0;
                 }
 
-                const bool rotationActive = cfgCopy.rotationEnabled && !cfgCopy.bfIdEnabled;
+                const bool rotationActive = (cfgCopy.rotationEnabled || cfgCopy.plantEnabled ||
+                                             cfgCopy.harvestEnabled) && !cfgCopy.bfIdEnabled;
                 if (!rotationActive) {
-                    rotationAutoCollect(cfgCopy, cantTake, nowTick, false);
+                    rotationAutoCollect(cfgCopy, cantTake, nowTick, false, 0);
                 }
 
                 bool anyBox = false;
@@ -3456,7 +4227,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         }
                     }
                 }
-                if (cfgCopy.rotationEnabled) rotationTick(cfgCopy, cantTake, nowTick);
+                if (cfgCopy.rotationEnabled || cfgCopy.plantEnabled || cfgCopy.harvestEnabled)
+                    rotationTick(cfgCopy, cantTake, nowTick);
                 if (cfgCopy.bfIdEnabled) {
                     bfActive = true;
                     bfIdTick(cfgCopy, nowTick);
@@ -3466,7 +4238,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         bf = BfIdState{};
                         bfSetRuntime("", 0, 0, "");
                     }
-                    if (cfgCopy.moveEnabled && !cfgCopy.rotationEnabled) moveTick(cfgCopy, nowTick);
+                    if (cfgCopy.moveEnabled && !cfgCopy.rotationEnabled && !cfgCopy.plantEnabled &&
+                        !cfgCopy.harvestEnabled)
+                        moveTick(cfgCopy, nowTick);
                 }
             }
 

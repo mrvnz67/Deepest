@@ -78,6 +78,12 @@ bool StoreSaveBots(std::string* errOut) {
         B("spamEnabled", a.spamEnabled); I("spamDelayMs", a.spamDelayMs);
         S("spamText1", a.spamText1); S("spamText2", a.spamText2);
         S("spamText3", a.spamText3); S("spamText4", a.spamText4);
+        B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
+        S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
+        I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
+        B("harvestEnabled", a.harvestEnabled); I("harvestTreeId", a.harvestTreeId);
+        S("harvestWorld", a.harvestWorld); S("harvestStorageWorld", a.harvestStorageWorld);
+        I("harvestDelayMs", a.harvestDelayMs);
         json += "    {\n";
         for (std::size_t i = 0; i < kv.size(); ++i) {
             json += "      " + kv[i] + (i + 1 < kv.size() ? "," : "") + "\n";
@@ -199,6 +205,15 @@ int StoreLoadBots(std::string* errOut) {
             a.rotationDoorDelayMs = gi("rotationDoorDelayMs", a.rotationDoorDelayMs);
             a.rotationToDrop = gi("rotationToDrop", a.rotationToDrop);
             a.rotationToGet = gi("rotationToGet", a.rotationToGet);
+            a.plantEnabled = gb("plantEnabled", a.plantEnabled);
+            a.plantSeedId = gi("plantSeedId", a.plantSeedId);
+            a.plantWorld = gs("plantWorld"); a.plantStorageWorld = gs("plantStorageWorld");
+            a.plantDelayMs = gi("plantDelayMs", a.plantDelayMs);
+            a.plantStorageDelayMs = gi("plantStorageDelayMs", a.plantStorageDelayMs);
+            a.harvestEnabled = gb("harvestEnabled", a.harvestEnabled);
+            a.harvestTreeId = gi("harvestTreeId", a.harvestTreeId);
+            a.harvestWorld = gs("harvestWorld"); a.harvestStorageWorld = gs("harvestStorageWorld");
+            a.harvestDelayMs = gi("harvestDelayMs", a.harvestDelayMs);
             a.fishingEnabled = gb("fishingEnabled", a.fishingEnabled);
             a.fishingCastDelayMs = gi("fishingCastDelayMs", a.fishingCastDelayMs);
             a.fishingReelDelayMs = gi("fishingReelDelayMs", a.fishingReelDelayMs);

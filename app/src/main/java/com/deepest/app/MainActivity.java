@@ -267,6 +267,7 @@ public class MainActivity extends Activity {
 
     public void showTab(int index) {
         if (index < 0 || index >= TAB_NAMES.length) index = 0;
+        reloadInternal(false);
         currentTab = index;
         for (int i = 0; i < tabLabels.size(); ++i) {
             boolean active = i == index;

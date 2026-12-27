@@ -77,6 +77,12 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     S("bfIdWebhook", a.bfIdWebhook); S("bfIdWordlist", a.bfIdWordlist);
     B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
     I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
+    B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
+    S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
+    I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
+    B("harvestEnabled", a.harvestEnabled); I("harvestTreeId", a.harvestTreeId);
+    S("harvestWorld", a.harvestWorld); S("harvestStorageWorld", a.harvestStorageWorld);
+    I("harvestDelayMs", a.harvestDelayMs);
     if (!j.empty() && j.back() == ',') j.pop_back();
     j += "}";
     return j;
@@ -168,6 +174,17 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.moveTargetX = JsonInt(m, "moveTargetX", a.moveTargetX);
     a.moveTargetY = JsonInt(m, "moveTargetY", a.moveTargetY);
     a.moveStepDelayMs = JsonInt(m, "moveStepDelayMs", a.moveStepDelayMs);
+    a.plantEnabled = JsonBool(m, "plantEnabled", a.plantEnabled);
+    a.plantSeedId = JsonInt(m, "plantSeedId", a.plantSeedId);
+    a.plantWorld = JsonStr(m, "plantWorld", a.plantWorld);
+    a.plantStorageWorld = JsonStr(m, "plantStorageWorld", a.plantStorageWorld);
+    a.plantDelayMs = JsonInt(m, "plantDelayMs", a.plantDelayMs);
+    a.plantStorageDelayMs = JsonInt(m, "plantStorageDelayMs", a.plantStorageDelayMs);
+    a.harvestEnabled = JsonBool(m, "harvestEnabled", a.harvestEnabled);
+    a.harvestTreeId = JsonInt(m, "harvestTreeId", a.harvestTreeId);
+    a.harvestWorld = JsonStr(m, "harvestWorld", a.harvestWorld);
+    a.harvestStorageWorld = JsonStr(m, "harvestStorageWorld", a.harvestStorageWorld);
+    a.harvestDelayMs = JsonInt(m, "harvestDelayMs", a.harvestDelayMs);
     return a;
 }
 

@@ -217,6 +217,19 @@ struct BotAutomationConfig {
     int moveTargetX = 0;
     int moveTargetY = 0;
     int moveStepDelayMs = 150;
+
+    bool plantEnabled = false;
+    int plantSeedId = 3;
+    std::string plantWorld;
+    std::string plantStorageWorld;
+    int plantDelayMs = 250;
+    int plantStorageDelayMs = 500;
+
+    bool harvestEnabled = false;
+    int harvestTreeId = 3;
+    std::string harvestWorld;
+    std::string harvestStorageWorld;
+    int harvestDelayMs = 250;
 };
 
 struct BotRuntime {

@@ -13,7 +13,7 @@ import java.util.Locale;
 public class AutomationScreen implements TabScreen {
     private final MainActivity act;
     private static int moduleTab = 0;
-    private static final String[] MODULES = {"Rotation", "PNB", "Move", "BF ID", "Spam"};
+    private static final String[] MODULES = {"Rotation", "PNB", "Move", "BF ID", "Spam", "Plant", "Harvest"};
     private TextView bfStatusView;
 
     private LinearLayout rootCol;
@@ -40,9 +40,9 @@ public class AutomationScreen implements TabScreen {
         for (int i = 0; i < MODULES.length; ++i) {
             final int idx = i;
             TextView b = Ui.button(act, MODULES[i], false, false);
-            if (Ui.compact()) {
-                b.setTextSize(11f);
-                b.setPadding(Ui.dp(4), Ui.dp(5), Ui.dp(4), Ui.dp(5));
+            if (Ui.compact() || MODULES.length > 5) {
+                b.setTextSize(MODULES.length > 5 ? 10f : 11f);
+                b.setPadding(Ui.dp(2), Ui.dp(5), Ui.dp(2), Ui.dp(5));
             }
             Ui.singleLine(b);
             b.setOnClickListener(v -> {
@@ -146,7 +146,9 @@ public class AutomationScreen implements TabScreen {
         else if (moduleTab == 1) buildPnb();
         else if (moduleTab == 2) buildMove();
         else if (moduleTab == 3) buildBfId();
-        else buildSpam();
+        else if (moduleTab == 4) buildSpam();
+        else if (moduleTab == 5) buildPlant();
+        else buildHarvest();
     }
 
     private void buildRotation() {
@@ -449,6 +451,106 @@ public class AutomationScreen implements TabScreen {
         bfStatusView.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER_SOFT, 1f));
         bfStatusView.setPadding(Ui.dp(9), Ui.dp(7), Ui.dp(9), Ui.dp(7));
         contentCard.addView(bfStatusView, Ui.matchWidth());
+    }
+
+    private void buildPlant() {
+        contentCard.addView(Ui.toggleRow(act, "Enable Plant", draft.plantEnabled, v -> {
+            draft.plantEnabled = v;
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+
+        contentCard.addView(panelHeader("Target & Source"));
+        draft.plantSeedId = clamp(draft.plantSeedId, 1, 50000);
+        LinearLayout seedRow = Ui.row(act);
+        seedRow.addView(Ui.label(act, "Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText seedField = Ui.intFieldLabeled(act, "", draft.plantSeedId, v -> {
+            draft.plantSeedId = clamp(v, 1, 50000);
+            push();
+        });
+        seedRow.addView(seedField, Ui.lp(Ui.dp(90), Ui.dp(32)));
+        contentCard.addView(seedRow, Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+
+        EditText world = Ui.inputValue(act, "World Farm", draft.plantWorld);
+        Ui.bindText(world, s -> {
+            draft.plantWorld = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Farm World", world, 62), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+
+        EditText storage = Ui.inputValue(act, "World Storage Seed", draft.plantStorageWorld);
+        Ui.bindText(storage, s -> {
+            draft.plantStorageWorld = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Seed World", storage, 62), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(panelHeader("Delay (ms)"));
+        draft.plantDelayMs = clamp(draft.plantDelayMs, 250, 1000);
+        contentCard.addView(delaySlider("Plant Delay", draft.plantDelayMs, v -> {
+            draft.plantDelayMs = clamp(v, 250, 1000);
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+        draft.plantStorageDelayMs = clamp(draft.plantStorageDelayMs, 250, 1000);
+        contentCard.addView(delaySlider("Storage Delay", draft.plantStorageDelayMs, v -> {
+            draft.plantStorageDelayMs = clamp(v, 250, 1000);
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(Ui.hint(act, "Plant: jika seed di BP habis, bot ke Storage Seed, collect seed sesuai Seed ID, lalu kembali ke farm dan plant zigzag sampai tidak ada tile kosong."), Ui.matchWidth());
+    }
+
+    private void buildHarvest() {
+        contentCard.addView(Ui.toggleRow(act, "Enable Harvest", draft.harvestEnabled, v -> {
+            draft.harvestEnabled = v;
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+
+        contentCard.addView(panelHeader("Target & Storage"));
+        draft.harvestTreeId = clamp(draft.harvestTreeId, 1, 50000);
+        LinearLayout treeRow = Ui.row(act);
+        treeRow.addView(Ui.label(act, "Tree ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView blockLabel = Ui.label(act, "Block: " + Math.max(1, draft.harvestTreeId - 1), Ui.TEXT_SECONDARY, 12f);
+        Ui.singleLine(blockLabel);
+        EditText treeField = Ui.intFieldLabeled(act, "", draft.harvestTreeId, v -> {
+            draft.harvestTreeId = clamp(v, 1, 50000);
+            blockLabel.setText("Block: " + Math.max(1, draft.harvestTreeId - 1));
+            push();
+        });
+        treeRow.addView(treeField, Ui.lp(Ui.dp(90), Ui.dp(32)));
+        LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bllp.leftMargin = Ui.dp(8);
+        treeRow.addView(blockLabel, bllp);
+        contentCard.addView(treeRow, Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+
+        EditText world = Ui.inputValue(act, "World Farm", draft.harvestWorld);
+        Ui.bindText(world, s -> {
+            draft.harvestWorld = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Farm World", world, 62), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+
+        EditText storage = Ui.inputValue(act, "Storage World", draft.harvestStorageWorld);
+        Ui.bindText(storage, s -> {
+            draft.harvestStorageWorld = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Storage", storage, 62), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(panelHeader("Delay (ms)"));
+        draft.harvestDelayMs = clamp(draft.harvestDelayMs, 250, 1000);
+        contentCard.addView(delaySlider("Harvest Delay", draft.harvestDelayMs, v -> {
+            draft.harvestDelayMs = clamp(v, 250, 1000);
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(Ui.hint(act, "Harvest: hanya panen tree ready. Jika block (Tree ID - 1) di BP >= 200, bot ke Storage World untuk drop Tree ID dan block, lalu kembali ke farm."), Ui.matchWidth());
     }
 
     private void buildSpam() {

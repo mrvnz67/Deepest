@@ -286,6 +286,9 @@ public final class Ui {
                 sink.set(s.toString());
             }
         });
+        e.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) sink.set(e.getText().toString());
+        });
     }
 
     public static void bindInt(EditText e, IntSink sink) {
