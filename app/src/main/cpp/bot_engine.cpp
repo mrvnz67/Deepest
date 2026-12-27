@@ -1495,6 +1495,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (!rotEnabledPrev) {
                 rotEnabledPrev = true;
                 rotResetCycle();
+                rotMapPending = false;
                 rotState = RotState::Init;
                 rotNextAt = 0;
                 runtime.Log("Rot: enabled");
@@ -2983,6 +2984,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     if (bar != std::string::npos) t = t.substr(0, bar);
                     return NormalizeWorldName(t);
                 };
+                if (manualWanted && rotOn && !rotNorm.empty() && mainOf(worldName) == "exit") {
+                    runtime.manualWarp.store(false);
+                    manualWanted = false;
+                }
                 if (!haveWanted && !manualWanted && !rotNorm.empty()) {
                     bool inTarget = inWorld && mainOf(worldName) == mainOf(rotNorm);
                     if (!inTarget) {
@@ -3004,14 +3009,19 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         wanted = NormalizeWorldName(wanted);
                     }
                     if (!wanted.empty()) {
-                        worldName = wanted;
-                        inWorld = false;
-                        joinRequested = true;
-                        lastJoin = Clock::now();
-                        runtime.SetWorld("", false);
-                        SendJoinRequest(client, peer, worldName);
-                        runtime.SetStatus("Joining world " + worldName + "...");
-                        runtime.Log("Join request: " + worldName);
+                        if (!manualWanted && inWorld && mainOf(worldName) == mainOf(wanted)) {
+                            SendJoinRequest(client, peer, wanted);
+                            runtime.Log("Join request (already in world): " + wanted);
+                        } else {
+                            worldName = wanted;
+                            inWorld = false;
+                            joinRequested = true;
+                            lastJoin = Clock::now();
+                            runtime.SetWorld("", false);
+                            SendJoinRequest(client, peer, worldName);
+                            runtime.SetStatus("Joining world " + worldName + "...");
+                            runtime.Log("Join request: " + worldName);
+                        }
                     }
                 }
                 if (joinRequested && !inWorld && !manualWanted) {
