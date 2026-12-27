@@ -207,7 +207,7 @@ public class AutomationScreen implements TabScreen {
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams d2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         d2.leftMargin = Ui.dp(10);
-        delays1.addView(delaySlider("Punch Delay", draft.rotationPunchDelayMs, v -> {
+        delays1.addView(delaySlider("Place Delay", draft.rotationPunchDelayMs, v -> {
             draft.rotationPunchDelayMs = clamp(v, 250, 1000);
             push();
         }), d2);

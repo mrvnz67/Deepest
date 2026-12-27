@@ -314,6 +314,7 @@ struct BotRuntime {
     std::atomic<bool> running{false};
     std::atomic<bool> stopRequested{false};
     std::atomic<bool> warpPending{false};
+    std::atomic<bool> manualWarp{false};
     std::string targetWorld = "EXIT";
 
     // Outbound packet queues for Lua API compatibility
@@ -336,7 +337,7 @@ struct BotRuntime {
     void SetGems(int value);
     void SetPing(int value);
     void Log(const std::string& message);
-    void RequestWarp(const std::string& target);
+    void RequestWarp(const std::string& target, bool manual = false);
     std::string GetTargetWorld() const;
     bool ConsumeWarp(std::string& target);
     void RequestMove(int dx, int dy);

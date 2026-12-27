@@ -55,7 +55,7 @@ void BotRuntime::Log(const std::string& message) {
     DeepestInfoLog("[MultiBot %s] %s", accountName.c_str(), message.c_str());
 }
 
-void BotRuntime::RequestWarp(const std::string& target) {
+void BotRuntime::RequestWarp(const std::string& target, bool manual) {
     std::string raw = Trim(target);
     if (raw.empty()) return;
     std::size_t bar = raw.find('|');
@@ -74,6 +74,7 @@ void BotRuntime::RequestWarp(const std::string& target) {
         std::lock_guard<std::mutex> lock(mu);
         targetWorld = normalized;
     }
+    manualWarp.store(manual);
     warpPending.store(true);
 }
 
@@ -446,7 +447,7 @@ void MultiBotManager::WarpBot(size_t index, const std::string& targetWorld) {
     auto& bot = bots_[index];
     bot.targetWorld = target;
     if (bot.runtime) {
-        bot.runtime->RequestWarp(target);
+        bot.runtime->RequestWarp(target, true);
         if (bot.runtime->running.load()) {
             bot.runtime->SetStatus("Warping to " + target + "...");
             bot.runtime->Log("Warp requested: " + target);

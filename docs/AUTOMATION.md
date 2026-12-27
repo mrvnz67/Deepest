@@ -39,7 +39,7 @@ The **Automation** tab has five modules: `Rotation`, `PNB`, `Move`, `BF ID`, `Sp
 
 ## 3. Rotation Farming
 
-Rotation is a state machine: `INITIALIZE -> WARP -> SYNC -> CHECK_BP -> PUTBREAK / HARVEST -> PLANT -> CHECK_BP` with `RECOVERY` when the world or position is not ready. PUTBREAK targets the tile right of the player: place `rotationBlockId`, wait for the server tile update `fg == blockId`, punch once, wait for `fg == 0`, collect, and repeat while blocks remain. HARVEST scans rows zigzag, requires `fg == rotationSeedId` and a present, ready tree ExtraTile (`type == 4`, `flags > 0`), moves with A*, punches once, waits for server confirmation, then collects; it switches to PUTBREAK when blocks exceed `rotationMaxBlock`. PLANT scans empty tiles whose tile below is non-empty with an even ID, places `rotationSeedId` at the tile position, and waits for `fg == seedId`. Tile actions use a single pending action with retry cap and timeout; movement trusts the queued route because the server does not echo the bot's own `State` packets. Auto-collect is always active while Rotation runs and collects all tracked drops. `rotationPunchDelayMs`, `rotationHarvestDelayMs`, and `rotationMaxBlock` are used by Rotation. Break, Punch, Harvest, and Plant delays are clamped to 250-1000 ms in both UI and engine. Rotation action delays use the configured value directly and are independent from the main `punchDelayMs`/`placeDelayMs` delays. Pathfinding/movement keeps its existing pacing. `rotationHits`, `rotationPlaceDelayMs`, `rotationPnbDelayMs`, and the other remaining legacy fields are stored but unused by Rotation.
+Rotation is a state machine: `INITIALIZE -> WARP -> SYNC -> CHECK_BP -> PUTBREAK / HARVEST -> PLANT -> CHECK_BP` with `RECOVERY` when the world or position is not ready. PUTBREAK targets the tile right of the player: place `rotationBlockId`, wait for the server tile update `fg == blockId`, punch 4 times with `rotationBreakDelayMs` between punches (block break hits), wait for `fg == 0`, collect, and only then place the next block after the break delay. HARVEST scans rows zigzag, requires `fg == rotationSeedId` and a present, ready tree ExtraTile (`type == 4`, `flags > 0`), moves with A*, punches once, waits for server confirmation, then collects; it switches to PUTBREAK when blocks exceed `rotationMaxBlock`. PLANT scans empty tiles whose tile below is non-empty with an even ID, places `rotationSeedId` at the tile position, and waits for `fg == seedId`. Tile actions use a single pending action with retry cap and timeout; movement trusts the queued route because the server does not echo the bot's own `State` packets. Auto-collect is always active while Rotation runs and collects all tracked drops. `rotationBreakDelayMs`, `rotationPunchDelayMs` (Place Delay), `rotationHarvestDelayMs`, and `rotationPlantDelayMs` are used by Rotation. Break, Place, Harvest, and Plant delays are clamped to 250-1000 ms in both UI and engine. Break and Place delays are measured from when the action is sent, so the configured delay matches the action-to-action interval. Rotation action delays are independent from the main `punchDelayMs`/`placeDelayMs` delays; pathfinding/movement keeps its existing pacing. `rotationHits` (unused; Rotation uses 4 break hits), `rotationPlaceDelayMs`, `rotationPnbDelayMs`, and the other remaining legacy fields are stored but unused by Rotation.
 
 > Note: Rotation logic has not been fully tested on device yet.
 
@@ -56,13 +56,13 @@ Rotation is a state machine: `INITIALIZE -> WARP -> SYNC -> CHECK_BP -> PUTBREAK
 | `rotationSeedId` | `3` | Seed ID |
 | `rotationHits` | `3` | Hits per block |
 | `rotationPlaceDelayMs` | `200` | Place delay |
-| `rotationBreakDelayMs` | `100` | Delay after PutBreak place/punch |
+| `rotationBreakDelayMs` | `100` | Delay from BreakBlock send to next PutBreak action (250-1000 ms) |
 | `rotationFloatDelayMs` | `500` | Delay for floating blocks |
 | `rotationStaticDelayMs` | `100` | Delay for static blocks |
 | `rotationPnbDelayMs` | `100` | PNB action delay |
 | `rotationPlantDelayMs` | `120` | Plant delay |
 | `rotationHarvestDelayMs` | `150` | Delay after Harvest confirmed (250-1000 ms) |
-| `rotationPunchDelayMs` | `120` | Delay after Harvest punch |
+| `rotationPunchDelayMs` | `120` | Place Delay: delay from PlaceBlock send before BreakBlock (legacy field name; 250-1000 ms) |
 | `rotationMaxBlock` | `150` | Switch Harvest to PutBreak above this block count |
 | `rotationWidth` | `1` | Scan area width |
 | `rotationDirection` | `0` | Scan direction |

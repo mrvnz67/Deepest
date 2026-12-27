@@ -318,6 +318,7 @@ struct BotDrop {
     float py = 0.0f;
     bool hasPos = false;
     int amount = 1;
+    std::uint64_t seenAt = 0;
 };
 
 bool TileNeedsExtra(std::uint16_t fg)
@@ -764,6 +765,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
 
 
     for (int leg = 0; leg < 6 && !runtime.stopRequested.load(); ++leg) {
+        runtime.manualWarp.store(false);
         EnetClient client;
         if (!client.Create()) {
             runtime.Log("ENet host create failed");
@@ -833,6 +835,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t rotActionGen = 0;
         std::uint64_t rotStateAt = 0;
         std::uint64_t rotNextAt = 0;
+        std::uint64_t rotBreakAfterPlaceAt = 0;
+        int rotBreakHits = 0;
+        std::uint64_t rotBreakNextHitAt = 0;
         std::uint64_t rotLastIdleLog = 0;
         std::uint64_t rotPendingSince = 0;
         int rotTargetX = -1, rotTargetY = -1;
@@ -1345,18 +1350,17 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             float botY = posPy;
             int sent = 0, inRange = 0;
             float nearestDist = 1e30f;
-            std::vector<std::uint32_t> done;
             for (const auto& d : snap) {
                 if (!d.hasPos) continue;
                 if (pendingCollected.count(d.netId)) continue;
+                if (d.seenAt != 0 && now < d.seenAt + 250) continue;
                 if (cfg.antiTakeGems && d.itemId == 112) continue;
                 if (std::find(cantTake.begin(), cantTake.end(), d.itemId) != cantTake.end()) continue;
                 float dx = std::fabs(botX - d.px);
                 float dy = std::fabs(botY - d.py);
                 float distTiles = std::max(dx, dy) / 32.0f;
                 if (distTiles < nearestDist) nearestDist = distTiles;
-                // Rotation collect follows the reference: every tracked world object drop.
-                if (!force && (dx > rPx || dy > rPx)) continue;
+                if (dx > rPx || dy > rPx) continue;
                 ++inRange;
                 GameUpdatePacket cp{};
                 cp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateObjectRequest);
@@ -1368,16 +1372,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 cp.intX = static_cast<int>(d.px / 32.0f);
                 cp.intY = static_cast<int>(d.py / 32.0f);
                 sendGame(cp);
-                pendingCollected[d.netId] = { d.itemId, d.amount, now + 3000 };
-                done.push_back(d.netId);
+                pendingCollected[d.netId] = { d.itemId, d.amount, now + 1000 };
                 ++sent;
             }
             if (sent > 0) {
-                drops.erase(std::remove_if(drops.begin(), drops.end(),
-                    [&](const BotDrop& d) {
-                        return std::find(done.begin(), done.end(), d.netId) != done.end();
-                    }), drops.end());
-                syncDrops();
                 runtime.Log(std::string(force ? "Collect (rotation): " : "Collect: ") + std::to_string(sent) +
                             "/" + std::to_string(inRange) + " radius " + std::to_string(R) + " tiles at (" +
                             std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
@@ -1469,6 +1467,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             rotActionDeadline = 0;
             rotStateAt = 0;
             rotNextAt = 0;
+            rotBreakAfterPlaceAt = 0;
+            rotBreakHits = 0;
+            rotBreakNextHitAt = 0;
             rotPendingSince = 0;
             rotTargetX = rotTargetY = rotStandX = rotStandY = rotTx = rotTy = -1;
             rotWarpTries = 0;
@@ -1517,11 +1518,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 return static_cast<std::uint64_t>(std::clamp(ms, 250, 1000));
             };
             const std::uint64_t breakDelay = rotDelay(cfg.rotationBreakDelayMs);
-            const std::uint64_t punchDelay = rotDelay(cfg.rotationPunchDelayMs);
+            const std::uint64_t placeDelay = rotDelay(cfg.rotationPunchDelayMs);
             const std::uint64_t harvestDelay = rotDelay(cfg.rotationHarvestDelayMs);
             const std::uint64_t plantDelay = rotDelay(cfg.rotationPlantDelayMs);
             const std::uint64_t tileTimeout = std::max<std::uint64_t>(
-                1200, std::max(std::max(breakDelay, punchDelay), std::max(harvestDelay, plantDelay)) * 4);
+                1200, std::max(std::max(breakDelay, placeDelay), std::max(harvestDelay, plantDelay)) * 4);
             const std::uint64_t settleDelay = 3000;
 
             std::string mainName, mainId;
@@ -1540,6 +1541,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 rotActionAt = 0;
                 rotActionDeadline = 0;
                 rotActionGen = rotGen;
+                rotBreakHits = 0;
+                rotBreakNextHitAt = 0;
                 rotTx = rotTy = -1;
                 rotTpQueue.clear();
             };
@@ -1550,6 +1553,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 rotState = ns;
                 rotStateAt = now;
                 rotNextAt = 0;
+                rotBreakAfterPlaceAt = 0;
+                rotBreakHits = 0;
+                rotBreakNextHitAt = 0;
                 rotLastIdleLog = now;
                 rotTargetX = rotTargetY = rotStandX = rotStandY = -1;
             };
@@ -1575,6 +1581,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 rotActionAt = now;
                 rotActionDeadline = now + timeout;
                 rotActionGen = rotGen;
+                rotBreakHits = 0;
+                rotBreakNextHitAt = 0;
                 ++rotActionAttempts;
             };
             auto rotPollAction = [&]() -> int {
@@ -1665,11 +1673,6 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
                 case RotState::Warp: {
                     if (now < rotNextAt) return;
-                    if (rotPendingWorld.empty() && inTarget(true)) {
-                        rotWarpTries = 0;
-                        rotEnterState(RotState::Sync, "already in target world");
-                        return;
-                    }
                     if (!rotPendingWorld.empty()) {
                         bool arrived = inWorld &&
                                        (mainNorm.empty() || rotMainName(worldName) == mainNorm) &&
@@ -1825,7 +1828,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         }
                         rotClearAction();
                         rotNextAt = now + (done == RotAction::Move ? 30 :
-                            (done == RotAction::HarvestTree ? harvestDelay : punchDelay));
+                            (done == RotAction::HarvestTree ? harvestDelay : placeDelay));
                         return;
                     }
                     if (now < rotNextAt) return;
@@ -1891,6 +1894,32 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     return;
                 }
                 case RotState::PutBreak: {
+                    if (rotBreakAfterPlaceAt != 0) {
+                        if (now < rotBreakAfterPlaceAt) return;
+                        rotBreakAfterPlaceAt = 0;
+                        rotActionAttempts = 0;
+                        rotStartTileAction(RotAction::BreakBlock, rotTargetX, rotTargetY, blockId, tileTimeout);
+                        rotPunchAt(rotTargetX, rotTargetY, 18, false);
+                        rotBreakHits = 1;
+                        rotBreakNextHitAt = now + breakDelay;
+                        runtime.Log("Rot: PUTBREAK punch 1/4 (" + std::to_string(rotTargetX) + "," +
+                                    std::to_string(rotTargetY) + ")");
+                        return;
+                    }
+                    if (rotAction == RotAction::BreakBlock &&
+                        rotActStatus == RotActStatus::Pending &&
+                        rotBreakHits > 0 && rotBreakHits < 4 &&
+                        getLocalTileId(rotTx, rotTy) != 0) {
+                        if (now < rotBreakNextHitAt) return;
+                        rotPunchAt(rotTx, rotTy, 18, false);
+                        ++rotBreakHits;
+                        rotActionAt = now;
+                        rotActionDeadline = now + tileTimeout;
+                        rotBreakNextHitAt = now + breakDelay;
+                        runtime.Log("Rot: PUTBREAK punch " + std::to_string(rotBreakHits) + "/4 (" +
+                                    std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                        return;
+                    }
                     if (rotAction != RotAction::None) {
                         int oc = rotPollAction();
                         if (oc == 0) return;
@@ -1900,17 +1929,18 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             if (failed == RotAction::PlaceBlock && fgNow == blockId) {
                                 runtime.Log("Rot: PUTBREAK place confirmed late at (" +
                                             std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
-                                rotActionAttempts = 0;
-                                rotStartTileAction(RotAction::BreakBlock, rotTx, rotTy, blockId, tileTimeout);
-                                rotPunchAt(rotTx, rotTy, 18, false);
+                                std::uint64_t placeStartedAt = rotActionAt;
+                                rotClearAction();
+                                rotBreakAfterPlaceAt = std::max(now, placeStartedAt + placeDelay);
                                 return;
                             }
                             if (failed == RotAction::BreakBlock && fgNow == 0) {
                                 runtime.Log("Rot: PUTBREAK punch confirmed late at (" +
                                             std::to_string(rotTx) + "," + std::to_string(rotTy) + ")");
+                                std::uint64_t breakStartedAt = rotActionAt;
                                 rotationAutoCollect(cfg, cantTake, now, true);
                                 rotClearAction();
-                                rotNextAt = now + breakDelay;
+                                rotNextAt = std::max(now, breakStartedAt + breakDelay);
                                 return;
                             }
                             if (failed == RotAction::PlaceBlock && fgNow != 0) {
@@ -1919,6 +1949,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 rotActionAttempts = 0;
                                 rotStartTileAction(RotAction::BreakBlock, rotTx, rotTy, blockId, tileTimeout);
                                 rotPunchAt(rotTx, rotTy, 18, false);
+                                rotBreakHits = 1;
+                                rotBreakNextHitAt = now + breakDelay;
                                 return;
                             }
                             if (rotActionAttempts < 3) {
@@ -1927,6 +1959,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     rotPunchAt(rotTx, rotTy, blockId, false);
                                 } else {
                                     rotPunchAt(rotTx, rotTy, 18, false);
+                                    rotBreakHits = 1;
+                                    rotBreakNextHitAt = now + breakDelay;
                                 }
                                 runtime.Log(std::string("Rot: PUTBREAK ") + rotActionName(failed) +
                                             " retry #" + std::to_string(rotActionAttempts) +
@@ -1956,20 +1990,19 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             runtime.Log("Rot: PUTBREAK place confirmed (" + std::to_string(dx) + "," +
                                         std::to_string(dy) + ") blocks=" +
                                         std::to_string(invCount(blockId)));
-                            rotActionAttempts = 0;
-                            rotStartTileAction(RotAction::BreakBlock, dx, dy, blockId, tileTimeout);
-                            rotPunchAt(dx, dy, 18, false);
-                            runtime.Log("Rot: PUTBREAK punch send (" + std::to_string(dx) + "," +
-                                        std::to_string(dy) + ")");
+                            std::uint64_t placeStartedAt = rotActionAt;
+                            rotClearAction();
+                            rotBreakAfterPlaceAt = std::max(now, placeStartedAt + placeDelay);
                             return;
                         }
                         runtime.Log("Rot: PUTBREAK punch confirmed (" + std::to_string(dx) + "," +
                                     std::to_string(dy) + ") blocks=" +
                                     std::to_string(invCount(blockId)) + " seeds=" +
                                     std::to_string(invCount(seedId)));
+                        std::uint64_t breakStartedAt = rotActionAt;
                         rotationAutoCollect(cfg, cantTake, now, true);
                         rotClearAction();
-                        rotNextAt = now + breakDelay;
+                        rotNextAt = std::max(now, breakStartedAt + breakDelay);
                         return;
                     }
                     if (now < rotNextAt) return;
@@ -2004,6 +2037,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     if (fg != 0) {
                         rotStartTileAction(RotAction::BreakBlock, tx, ty, blockId, tileTimeout);
                         rotPunchAt(tx, ty, 18, false);
+                        rotBreakHits = 1;
+                        rotBreakNextHitAt = now + breakDelay;
                         runtime.Log("Rot: PUTBREAK clear existing (" + std::to_string(tx) + "," +
                                     std::to_string(ty) + ") fg=" + std::to_string(fg));
                         return;
@@ -2498,7 +2533,15 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 if (changeType == -1) {
                                     ++dropIdCounter;
                                     if (itemId > 0 && itemId <= 65535) {
-                                        drops.push_back({ dropIdCounter, itemId, tx, ty, fx, fy, hasDropPos, amount });
+                                        BotDrop nd;
+                                        nd.netId = dropIdCounter;
+                                        nd.itemId = itemId;
+                                        nd.x = tx; nd.y = ty;
+                                        nd.px = fx; nd.py = fy;
+                                        nd.hasPos = hasDropPos;
+                                        nd.amount = amount;
+                                        nd.seenAt = nowMs();
+                                        drops.push_back(nd);
                                     }
                                 } else if (changeType == -3) {
                                     std::uint32_t uid = static_cast<std::uint32_t>(pkt.targetNetId);
@@ -2579,9 +2622,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     }
                                 } else if (fn == "OnRequestWorldSelectMenu") {
                                     worldMenuSeen = true;
-                                    if (leg > 0 && peer && !inWorld) {
-                                        std::string latest;
-                                        if (runtime.ConsumeWarp(latest) && !latest.empty()) worldName = latest;
+                                    if (leg > 0 && peer && !inWorld &&
+                                        !runtime.warpPending.load() && !runtime.manualWarp.load()) {
                                         auto now = Clock::now();
                                         if (!joinRequested ||
                                             now - lastJoin > std::chrono::milliseconds(1500)) {
@@ -2595,16 +2637,23 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 } else if (fn == "OnFailedToEnterWorld") {
                                     inWorld = false;
                                     runtime.SetWorld("", false);
-                                    runtime.SetStatus("World join failed, retrying...");
-                                    runtime.Log("Failed to enter world " + worldName + " - will retry");
-                                    auto nowF = Clock::now();
-                                    if (lastJoin.time_since_epoch().count() == 0 ||
-                                        nowF - lastJoin > std::chrono::milliseconds(1500)) {
-                                        SendJoinRequest(client, peer, worldName);
-                                        lastJoin = nowF;
-                                        runtime.Log("Join request: " + worldName);
+                                    if (runtime.manualWarp.load()) {
+                                        runtime.SetStatus("World join failed");
+                                        runtime.Log("Failed to enter world " + worldName + " (manual warp, no retry)");
+                                        joinRequested = false;
+                                    } else {
+                                        runtime.SetStatus("World join failed, retrying...");
+                                        runtime.Log("Failed to enter world " + worldName + " - will retry");
+                                        auto nowF = Clock::now();
+                                        if (!runtime.warpPending.load() &&
+                                            (lastJoin.time_since_epoch().count() == 0 ||
+                                             nowF - lastJoin > std::chrono::milliseconds(1500))) {
+                                            SendJoinRequest(client, peer, worldName);
+                                            lastJoin = nowF;
+                                            runtime.Log("Join request: " + worldName);
+                                        }
+                                        joinRequested = true;
                                     }
-                                    joinRequested = true;
                                 } else if (fn == "OnSpawn") {
                                     std::string spawnText = vl->ArgString(1);
                                     auto fields = ParsePipeFields(spawnText);
@@ -2684,6 +2733,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     if (isLocalSpawn) {
                                         inWorld = true;
                                         joinRequested = false;
+                                        runtime.manualWarp.store(false);
                                         runtime.SetWorld(worldName, true);
                                         runtime.SetStatus("In game: " + worldName);
                                         runtime.Log("Spawned in " + worldName + " (netID=" +
@@ -2907,6 +2957,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (leg > 0 && peer) {
                 std::string wanted;
                 bool haveWanted = runtime.ConsumeWarp(wanted);
+                bool manualWanted = runtime.manualWarp.load();
                 bool rotOn = false;
                 std::string rotWorld;
                 {
@@ -2932,7 +2983,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     if (bar != std::string::npos) t = t.substr(0, bar);
                     return NormalizeWorldName(t);
                 };
-                if (!haveWanted && !rotNorm.empty()) {
+                if (!haveWanted && !manualWanted && !rotNorm.empty()) {
                     bool inTarget = inWorld && mainOf(worldName) == mainOf(rotNorm);
                     if (!inTarget) {
                         bool stale = lastJoin.time_since_epoch().count() == 0 ||
@@ -2963,7 +3014,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         runtime.Log("Join request: " + worldName);
                     }
                 }
-                if (joinRequested && !inWorld) {
+                if (joinRequested && !inWorld && !manualWanted) {
                     auto nowJ = Clock::now();
                     if (nowJ - lastJoin > std::chrono::milliseconds(2500)) {
                         lastJoin = nowJ;
