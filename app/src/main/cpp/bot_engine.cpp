@@ -1514,7 +1514,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             const int treeId = seedId;
             const int maxBlock = std::max(0, cfg.rotationMaxBlock);
             auto rotDelay = [](int ms) -> std::uint64_t {
-                return static_cast<std::uint64_t>(std::clamp(ms, 100, 1000));
+                return static_cast<std::uint64_t>(std::clamp(ms, 250, 1000));
             };
             const std::uint64_t breakDelay = rotDelay(cfg.rotationBreakDelayMs);
             const std::uint64_t punchDelay = rotDelay(cfg.rotationPunchDelayMs);
@@ -1969,7 +1969,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     std::to_string(invCount(seedId)));
                         rotationAutoCollect(cfg, cantTake, now, true);
                         rotClearAction();
-                        rotNextAt = now + breakDelay + static_cast<std::uint64_t>(rand() % 51);
+                        rotNextAt = now + breakDelay;
                         return;
                     }
                     if (now < rotNextAt) return;

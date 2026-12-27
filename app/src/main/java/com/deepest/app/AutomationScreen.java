@@ -195,20 +195,20 @@ public class AutomationScreen implements TabScreen {
         contentCard.addView(spaceY(8));
 
         contentCard.addView(panelHeader("Delays (ms)"));
-        draft.rotationBreakDelayMs = clamp(draft.rotationBreakDelayMs, 100, 1000);
-        draft.rotationPunchDelayMs = clamp(draft.rotationPunchDelayMs, 100, 1000);
-        draft.rotationHarvestDelayMs = clamp(draft.rotationHarvestDelayMs, 100, 1000);
-        draft.rotationPlantDelayMs = clamp(draft.rotationPlantDelayMs, 100, 1000);
+        draft.rotationBreakDelayMs = clamp(draft.rotationBreakDelayMs, 250, 1000);
+        draft.rotationPunchDelayMs = clamp(draft.rotationPunchDelayMs, 250, 1000);
+        draft.rotationHarvestDelayMs = clamp(draft.rotationHarvestDelayMs, 250, 1000);
+        draft.rotationPlantDelayMs = clamp(draft.rotationPlantDelayMs, 250, 1000);
 
         LinearLayout delays1 = Ui.row(act);
         delays1.addView(delaySlider("Break Delay", draft.rotationBreakDelayMs, v -> {
-            draft.rotationBreakDelayMs = clamp(v, 100, 1000);
+            draft.rotationBreakDelayMs = clamp(v, 250, 1000);
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams d2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         d2.leftMargin = Ui.dp(10);
         delays1.addView(delaySlider("Punch Delay", draft.rotationPunchDelayMs, v -> {
-            draft.rotationPunchDelayMs = clamp(v, 100, 1000);
+            draft.rotationPunchDelayMs = clamp(v, 250, 1000);
             push();
         }), d2);
         contentCard.addView(delays1, Ui.matchWidth());
@@ -216,20 +216,20 @@ public class AutomationScreen implements TabScreen {
 
         LinearLayout delays2 = Ui.row(act);
         delays2.addView(delaySlider("Harvest Delay", draft.rotationHarvestDelayMs, v -> {
-            draft.rotationHarvestDelayMs = clamp(v, 100, 1000);
+            draft.rotationHarvestDelayMs = clamp(v, 250, 1000);
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams d4 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         d4.leftMargin = Ui.dp(10);
         delays2.addView(delaySlider("Plant Delay", draft.rotationPlantDelayMs, v -> {
-            draft.rotationPlantDelayMs = clamp(v, 100, 1000);
+            draft.rotationPlantDelayMs = clamp(v, 250, 1000);
             push();
         }), d4);
         contentCard.addView(delays2, Ui.matchWidth());
     }
 
     private LinearLayout delaySlider(String label, int value, Ui.IntSink sink) {
-        return Ui.labeledSeek(act, label, 100, 1000, clamp(value, 100, 1000), v -> sink.set(clamp(v, 100, 1000)));
+        return Ui.labeledSeek(act, label, 250, 1000, clamp(value, 250, 1000), v -> sink.set(clamp(v, 250, 1000)));
     }
 
     private int clamp(int v, int lo, int hi) {
