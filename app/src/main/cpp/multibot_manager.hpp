@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace di::multibot {
@@ -143,6 +144,7 @@ struct BotAutomationConfig {
     bool autoFarm = false;
     bool autoCollect = false;
     bool antiTakeGems = false;
+    bool antiGhost = false;
     bool fastDice = false;
     bool fishing = false;
     bool pathFinder = false;
@@ -230,6 +232,34 @@ struct BotAutomationConfig {
     std::string harvestWorld;
     std::string harvestStorageWorld;
     int harvestDelayMs = 250;
+
+    bool geigerEnabled = false;
+    std::string geigerHuntWorlds;
+    std::string geigerDepotWorlds;
+    std::string geigerPickupWorlds;
+    int geigerItemId = 2204;
+    bool geigerWear = true;
+    int geigerRechargeMin = 30;
+    int geigerSignalWaitMs = 4200;
+    int geigerSettleMs = 700;
+    int geigerMaxSteps = 70;
+    int geigerPickupScanMs = 3000;
+    int geigerPickupEmptyScans = 12;
+    int geigerMinY = 0;
+    int geigerMaxY = 53;
+    int geigerWorldWidth = 100;
+    std::string geigerDropIds;
+
+    bool ghostEnabled = false;
+    int ghostNpcType = 1;
+    int ghostTrapItemId = 3720;
+    int ghostRewardItemId = 3722;
+    int ghostPlaceOffsetY = 2;
+    int ghostMoveDelayMs = 500;
+    int ghostPunchDelayMs = 300;
+    int ghostPlaceDelayMs = 100;
+    std::string ghostWorld;
+    std::string ghostStorageWorld;
 };
 
 struct BotRuntime {
@@ -281,6 +311,7 @@ struct BotRuntime {
     std::vector<uint16_t> tileFlags;
     std::unordered_map<int, BotTileExtraInfo> tileExtras;
     std::map<int, int> inventory;
+    std::unordered_set<int> inventoryActive;
     std::vector<BotDropInfo> drops;
     std::vector<BotPlayerInfo> players;
     std::vector<BotNpcInfo> npcs;

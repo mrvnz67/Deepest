@@ -55,7 +55,7 @@ public class InventoryScreen extends LinearLayout {
         List<Snapshot.InvItem> inv = b.inventory;
         StringBuilder sb = new StringBuilder();
         sb.append(idx).append('|');
-        for (Snapshot.InvItem it : inv) sb.append(it.id).append(':').append(it.count).append(',');
+        for (Snapshot.InvItem it : inv) sb.append(it.id).append(':').append(it.count).append(':').append(it.worn ? '1' : '0').append(',');
         String s = sb.toString();
         if (s.equals(sig)) return;
         sig = s;
@@ -78,6 +78,22 @@ public class InventoryScreen extends LinearLayout {
             TextView label = Ui.text(act, name.toLowerCase(Locale.US) + " : " + count, 12.5f, Ui.TEXT, false);
             Ui.singleLine(label);
             row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (it.clothes) {
+                final boolean worn = it.worn;
+                TextView wear = Ui.button(act, worn ? "Un-wear" : "Wear", false, false);
+                wear.setTextSize(11f);
+                wear.setMinHeight(Ui.dp(26));
+                wear.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+                wear.setOnClickListener(v -> {
+                    if (worn) NativeBridge.unwearItem(idx, itemId);
+                    else NativeBridge.wearItem(idx, itemId);
+                    act.toast((worn ? "Un-wear " : "Wear ") + name);
+                });
+                LinearLayout.LayoutParams wlp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                wlp.leftMargin = Ui.dp(6);
+                row.addView(wear, wlp);
+            }
 
             TextView drop = Ui.button(act, "Drop", false, false);
             drop.setTextSize(11f);

@@ -6,6 +6,7 @@ public final class AutomationConfig {
     public boolean autoFarm = false;
     public boolean autoCollect = false;
     public boolean antiTakeGems = false;
+    public boolean antiGhost = false;
     public boolean fastDice = false;
     public boolean fishing = false;
     public boolean pathFinder = false;
@@ -94,12 +95,41 @@ public final class AutomationConfig {
     public String harvestStorageWorld = "";
     public int harvestDelayMs = 250;
 
+    public boolean geigerEnabled = false;
+    public String geigerHuntWorlds = "";
+    public String geigerDepotWorlds = "";
+    public String geigerPickupWorlds = "";
+    public int geigerItemId = 2204;
+    public boolean geigerWear = true;
+    public int geigerRechargeMin = 30;
+    public int geigerSignalWaitMs = 4200;
+    public int geigerSettleMs = 700;
+    public int geigerMaxSteps = 70;
+    public int geigerPickupScanMs = 3000;
+    public int geigerPickupEmptyScans = 12;
+    public int geigerMinY = 0;
+    public int geigerMaxY = 53;
+    public int geigerWorldWidth = 100;
+    public String geigerDropIds = "";
+
+    public boolean ghostEnabled = false;
+    public int ghostNpcType = 1;
+    public int ghostTrapItemId = 3720;
+    public int ghostRewardItemId = 3722;
+    public int ghostPlaceOffsetY = 2;
+    public int ghostMoveDelayMs = 500;
+    public int ghostPunchDelayMs = 300;
+    public int ghostPlaceDelayMs = 100;
+    public String ghostWorld = "";
+    public String ghostStorageWorld = "";
+
     public static AutomationConfig fromJson(JSONObject o) {
         AutomationConfig a = new AutomationConfig();
         if (o == null) return a;
         a.autoFarm = o.optBoolean("autoFarm", a.autoFarm);
         a.autoCollect = o.optBoolean("autoCollect", a.autoCollect);
         a.antiTakeGems = o.optBoolean("antiTakeGems", a.antiTakeGems);
+        a.antiGhost = o.optBoolean("antiGhost", a.antiGhost);
         a.fastDice = o.optBoolean("fastDice", a.fastDice);
         a.fishing = o.optBoolean("fishing", a.fishing);
         a.pathFinder = o.optBoolean("pathFinder", a.pathFinder);
@@ -186,6 +216,32 @@ public final class AutomationConfig {
         a.harvestWorld = o.optString("harvestWorld", a.harvestWorld);
         a.harvestStorageWorld = o.optString("harvestStorageWorld", a.harvestStorageWorld);
         a.harvestDelayMs = o.optInt("harvestDelayMs", a.harvestDelayMs);
+        a.geigerEnabled = o.optBoolean("geigerEnabled", a.geigerEnabled);
+        a.geigerHuntWorlds = o.optString("geigerHuntWorlds", a.geigerHuntWorlds);
+        a.geigerDepotWorlds = o.optString("geigerDepotWorlds", a.geigerDepotWorlds);
+        a.geigerPickupWorlds = o.optString("geigerPickupWorlds", a.geigerPickupWorlds);
+        a.geigerItemId = o.optInt("geigerItemId", a.geigerItemId);
+        a.geigerWear = o.optBoolean("geigerWear", a.geigerWear);
+        a.geigerRechargeMin = o.optInt("geigerRechargeMin", a.geigerRechargeMin);
+        a.geigerSignalWaitMs = o.optInt("geigerSignalWaitMs", a.geigerSignalWaitMs);
+        a.geigerSettleMs = o.optInt("geigerSettleMs", a.geigerSettleMs);
+        a.geigerMaxSteps = o.optInt("geigerMaxSteps", a.geigerMaxSteps);
+        a.geigerPickupScanMs = o.optInt("geigerPickupScanMs", a.geigerPickupScanMs);
+        a.geigerPickupEmptyScans = o.optInt("geigerPickupEmptyScans", a.geigerPickupEmptyScans);
+        a.geigerMinY = o.optInt("geigerMinY", a.geigerMinY);
+        a.geigerMaxY = o.optInt("geigerMaxY", a.geigerMaxY);
+        a.geigerWorldWidth = o.optInt("geigerWorldWidth", a.geigerWorldWidth);
+        a.geigerDropIds = o.optString("geigerDropIds", a.geigerDropIds);
+        a.ghostEnabled = o.optBoolean("ghostEnabled", a.ghostEnabled);
+        a.ghostNpcType = o.optInt("ghostNpcType", a.ghostNpcType);
+        a.ghostTrapItemId = o.optInt("ghostTrapItemId", a.ghostTrapItemId);
+        a.ghostRewardItemId = o.optInt("ghostRewardItemId", a.ghostRewardItemId);
+        a.ghostPlaceOffsetY = o.optInt("ghostPlaceOffsetY", a.ghostPlaceOffsetY);
+        a.ghostMoveDelayMs = o.optInt("ghostMoveDelayMs", a.ghostMoveDelayMs);
+        a.ghostPunchDelayMs = o.optInt("ghostPunchDelayMs", a.ghostPunchDelayMs);
+        a.ghostPlaceDelayMs = o.optInt("ghostPlaceDelayMs", a.ghostPlaceDelayMs);
+        a.ghostWorld = o.optString("ghostWorld", a.ghostWorld);
+        a.ghostStorageWorld = o.optString("ghostStorageWorld", a.ghostStorageWorld);
         return a;
     }
 
@@ -200,6 +256,7 @@ public final class AutomationConfig {
             o.put("autoFarm", autoFarm);
             o.put("autoCollect", autoCollect);
             o.put("antiTakeGems", antiTakeGems);
+            o.put("antiGhost", antiGhost);
             o.put("fastDice", fastDice);
             o.put("fishing", fishing);
             o.put("pathFinder", pathFinder);
@@ -280,6 +337,32 @@ public final class AutomationConfig {
             o.put("harvestWorld", harvestWorld);
             o.put("harvestStorageWorld", harvestStorageWorld);
             o.put("harvestDelayMs", harvestDelayMs);
+            o.put("geigerEnabled", geigerEnabled);
+            o.put("geigerHuntWorlds", geigerHuntWorlds);
+            o.put("geigerDepotWorlds", geigerDepotWorlds);
+            o.put("geigerPickupWorlds", geigerPickupWorlds);
+            o.put("geigerItemId", geigerItemId);
+            o.put("geigerWear", geigerWear);
+            o.put("geigerRechargeMin", geigerRechargeMin);
+            o.put("geigerSignalWaitMs", geigerSignalWaitMs);
+            o.put("geigerSettleMs", geigerSettleMs);
+            o.put("geigerMaxSteps", geigerMaxSteps);
+            o.put("geigerPickupScanMs", geigerPickupScanMs);
+            o.put("geigerPickupEmptyScans", geigerPickupEmptyScans);
+            o.put("geigerMinY", geigerMinY);
+            o.put("geigerMaxY", geigerMaxY);
+            o.put("geigerWorldWidth", geigerWorldWidth);
+            o.put("geigerDropIds", geigerDropIds);
+            o.put("ghostEnabled", ghostEnabled);
+            o.put("ghostNpcType", ghostNpcType);
+            o.put("ghostTrapItemId", ghostTrapItemId);
+            o.put("ghostRewardItemId", ghostRewardItemId);
+            o.put("ghostPlaceOffsetY", ghostPlaceOffsetY);
+            o.put("ghostMoveDelayMs", ghostMoveDelayMs);
+            o.put("ghostPunchDelayMs", ghostPunchDelayMs);
+            o.put("ghostPlaceDelayMs", ghostPlaceDelayMs);
+            o.put("ghostWorld", ghostWorld);
+            o.put("ghostStorageWorld", ghostStorageWorld);
         } catch (Exception ignored) {}
         return o;
     }

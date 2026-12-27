@@ -273,8 +273,8 @@ public class ProfileScreen {
         card.addView(panelHeader("Movement"));
         LinearLayout grid = Ui.col(act);
         grid.setGravity(Gravity.CENTER_HORIZONTAL);
-        int bs = 34;
-        int gap = 4;
+        int bs = 40;
+        int gap = 6;
         grid.addView(moveRow(idx, "\u25B2", 0, -1, bs, gap));
         LinearLayout mid = Ui.row(act);
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -354,6 +354,10 @@ public class ProfileScreen {
         card.addView(panelHeader("Preferences"));
         card.addView(Ui.toggleRow(act, "Auto Collect", draft.autoCollect, v -> {
             draft.autoCollect = v;
+            pushAutomation(idx);
+        }), Ui.matchWidth());
+        card.addView(Ui.toggleRow(act, "Anti Ghost", draft.antiGhost, v -> {
+            draft.antiGhost = v;
             pushAutomation(idx);
         }), Ui.matchWidth());
         card.addView(Ui.toggleRow(act, "Dynamic Delay", dynamicDelay, v -> dynamicDelay = v), Ui.matchWidth());

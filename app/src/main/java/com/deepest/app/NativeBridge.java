@@ -34,6 +34,8 @@ public final class NativeBridge {
     public static native void logBot(int index, String message);
     public static native void dropItem(int index, int itemId, int count);
     public static native void trashItem(int index, int itemId, int count);
+    public static native void wearItem(int index, int itemId);
+    public static native void unwearItem(int index, int itemId);
     public static native String itemDbQuery(String query, int offset, int limit);
     public static native void clearBotDebugLog(int index);
 }

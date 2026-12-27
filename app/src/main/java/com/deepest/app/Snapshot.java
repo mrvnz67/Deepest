@@ -57,6 +57,8 @@ public final class Snapshot {
         public int id;
         public int count;
         public String name = "";
+        public boolean clothes;
+        public boolean worn;
     }
 
     public static final class DropInfo {
@@ -148,6 +150,8 @@ public final class Snapshot {
                             it.id = io.optInt("id", 0);
                             it.count = io.optInt("count", 0);
                             it.name = io.optString("name", "");
+                            it.clothes = io.optBoolean("clothes", false);
+                            it.worn = io.optBoolean("worn", false);
                             b.inventory.add(it);
                         }
                     }

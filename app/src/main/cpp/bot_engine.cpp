@@ -24,6 +24,7 @@ extern "C" {
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -319,6 +320,313 @@ struct BotDrop {
     bool hasPos = false;
     int amount = 1;
     std::uint64_t seenAt = 0;
+};
+
+constexpr int kGeigerDeadCounterId = 2286;
+constexpr int kGeigerItemId = 2204;
+constexpr int kGeigerRechargeMin = 30;
+constexpr int kGeigerSignalWaitMs = 4200;
+constexpr int kGeigerSettleMs = 700;
+constexpr int kGeigerMaxSteps = 70;
+constexpr int kGeigerPickupScanMs = 3000;
+constexpr int kGeigerPickupEmptyScans = 12;
+constexpr int kGeigerMinY = 0;
+constexpr int kGeigerMaxY = 53;
+constexpr int kGeigerWorldWidth = 100;
+constexpr const char* kGeigerDropIds = "2242, 2244";
+constexpr int kGhostNpcType = 11;
+constexpr int kGhostTrapItemId = 3720;
+constexpr int kGhostRewardItemId = 3722;
+constexpr int kGhostTrapSeedItemId = 3721;
+constexpr int kGhostPlaceOffsetY = 2;
+constexpr int kGhostMoveDelayMs = 500;
+constexpr int kGhostPunchDelayMs = 300;
+constexpr int kGhostPlaceDelayMs = 100;
+constexpr int kGhostRewardLimit = 20;
+
+bool GeigerF32Close(float a, float b) {
+    return std::fabs(a - b) <= 0.01f;
+}
+
+bool GeigerDecodeSignal(const GameUpdatePacket& pkt, int& outX, int& outY, int& outRawArea) {
+    const std::uint8_t pt = pkt.packetType;
+    if (pt != static_cast<std::uint8_t>(GamePacketType::SendParticleEffect) &&
+        pt != static_cast<std::uint8_t>(GamePacketType::SendParticleEffectV2)) {
+        return false;
+    }
+    if (pkt.animationType != 114) return false;
+    if (!GeigerF32Close(pkt.vectorY2, 114.0f)) return false;
+    const float ra = std::round(pkt.vectorX2);
+    if (!GeigerF32Close(pkt.vectorX2, ra)) return false;
+    const int rai = static_cast<int>(ra);
+    if (rai < 0 || rai > 3) return false;
+    if (!std::isfinite(pkt.vectorX) || pkt.vectorX < 10.0f) return false;
+    if (!std::isfinite(pkt.vectorY) || pkt.vectorY < 17.0f) return false;
+    outX = static_cast<int>(std::max(0.0f, std::round((pkt.vectorX - 10.0f) / 32.0f)));
+    outY = static_cast<int>(std::max(0.0f, std::round((pkt.vectorY - 17.0f) / 32.0f)));
+    outRawArea = rai;
+    return true;
+}
+
+std::vector<std::string> GeigerParseWorlds(const std::string& csv) {
+    std::vector<std::string> out;
+    std::string cur;
+    auto flush = [&]() {
+        std::string entry = Trim(cur);
+        cur.clear();
+        if (entry.empty()) return;
+        std::size_t split = std::string::npos;
+        const std::size_t colon = entry.find(':');
+        const std::size_t pipe = entry.find('|');
+        split = colon == std::string::npos ? pipe : (pipe == std::string::npos ? colon : std::min(colon, pipe));
+        std::string name = split == std::string::npos ? entry : entry.substr(0, split);
+        std::string door = split == std::string::npos ? std::string() : Trim(entry.substr(split + 1));
+        name = NormalizeWorldName(Trim(name));
+        if (name.empty()) return;
+        out.push_back(door.empty() ? name : (name + "|" + door));
+    };
+    for (char c : csv) {
+        if (c == ',' || c == '\n' || c == ';') flush();
+        else cur.push_back(c);
+    }
+    flush();
+    return out;
+}
+
+std::unordered_set<int> GeigerBuildPrizeIds(const std::string& extraCsv) {
+    static const char* const kNames[] = {
+        "Star Fuel", "Nuclear Fuel", "Radioactive Chemical",
+        "Orange Stuff", "Purple Stuff", "Blue Stuff", "Green Stuff", "Red Stuff", "White Stuff",
+        "Black Stuff",
+        "Green Crystal", "Blue Crystal", "Red Crystal", "White Crystal", "Black Crystal",
+        "Glowstick", "D Battery", "Geiger Charger", "Nerd Hair",
+        "Green Geiger V-Neck", "Blue Geiger V-Neck", "Purple Geiger V-Neck", "Orange Geiger V-Neck",
+        "Hazmat Helmet", "Hazmat Suit", "Hazmat Pants", "Hazmat Boots", "Digital Sign",
+        "Anime Female Hair", "Anime Male Hair",
+        "Ruby Shard", "Tree Decorations", "Rave Haze Light", "Retro Record Block", "Shamrock Lights",
+        "Neon Wings", "Cosmic Force", "Sakura's Revenge", "Shattered Spear", "UbiToken",
+        "Uranium Block",
+        "Easter Egg - Rainbow", "Golden Egg Shard - Middle",
+    };
+    std::unordered_set<int> ids;
+    for (const char* nm : kNames) {
+        std::uint32_t id = 0;
+        if (di::ItemDbId(nm, &id) && id > 0 && id <= 65535) ids.insert(static_cast<int>(id));
+    }
+    std::string tok;
+    auto flush = [&]() {
+        if (tok.empty()) return;
+        try {
+            int id = std::stoi(tok);
+            if (id > 0 && id <= 65535) ids.insert(id);
+        } catch (...) {}
+        tok.clear();
+    };
+    for (char c : extraCsv) {
+        if (std::isdigit(static_cast<unsigned char>(c))) tok.push_back(c);
+        else flush();
+    }
+    flush();
+    return ids;
+}
+
+struct GeigerPoint {
+    int x = 0;
+    int y = 0;
+};
+
+struct GeigerObs {
+    bool has = false;
+    int area = 0;
+    int x = 0;
+    int y = 0;
+};
+
+struct GeigerSearchState {
+    std::vector<GeigerPoint> candidates;
+    std::unordered_map<std::uint32_t, int> history;
+    bool lastObsValid = false;
+    GeigerObs lastObs;
+    int gridMinY = 0;
+    int gridMaxY = 53;
+    int gridWidth = 100;
+    int steps = 0;
+    bool active = false;
+    int noSignalProbes = 0;
+    int signalRefreshAttempts = 0;
+
+    static double Dist2(int px, int py, int ox, int oy) {
+        const double dx = static_cast<double>(px) - static_cast<double>(ox);
+        const double dy = static_cast<double>(py) - static_cast<double>(oy);
+        return dx * dx + dy * dy;
+    }
+    static std::uint32_t Key(int x, int y) {
+        return (static_cast<std::uint32_t>(x & 0xFFFF) << 16) | static_cast<std::uint32_t>(y & 0xFFFF);
+    }
+    static int Classify(double d2) {
+        if (d2 <= 16.0) return 4;
+        if (d2 <= 56.25) return 2;
+        if (d2 <= 225.0) return 1;
+        if (d2 <= 900.0) return 0;
+        return -1;
+    }
+    static void Band(int area, double& min2, double& max2) {
+        switch (area) {
+            case 0: min2 = 225.0; max2 = 900.0; break;
+            case 1: min2 = 56.25; max2 = 225.0; break;
+            case 2: min2 = 16.0; max2 = 56.25; break;
+            default: min2 = 0.0; max2 = 16.0; break;
+        }
+    }
+
+    void resetHunt() {
+        active = false;
+        candidates.clear();
+        history.clear();
+        lastObsValid = false;
+        steps = 0;
+        noSignalProbes = 0;
+    }
+    void fillGrid() {
+        candidates.clear();
+        if (gridWidth < 1 || gridMaxY < gridMinY) return;
+        candidates.reserve(static_cast<std::size_t>(gridWidth) *
+                           static_cast<std::size_t>(gridMaxY - gridMinY + 1));
+        for (int x = 0; x < gridWidth; ++x) {
+            for (int y = gridMinY; y <= gridMaxY; ++y) candidates.push_back({x, y});
+        }
+    }
+    void resetCandidates(int w, int h, int minY, int maxYCap, int widthCap) {
+        int W = w > 0 ? w : widthCap;
+        int H = h > 0 ? h : (maxYCap + 1);
+        gridWidth = std::max(1, std::min(W, std::max(4, widthCap)));
+        gridMinY = std::max(0, minY);
+        gridMaxY = std::max(gridMinY, std::min(H - 1, maxYCap));
+        fillGrid();
+    }
+    void applyObs(const GeigerObs& obs, bool rebased = false) {
+        std::vector<GeigerPoint> kept;
+        kept.reserve(candidates.size());
+        if (!obs.has) {
+            for (const auto& p : candidates) {
+                if (Dist2(p.x, p.y, obs.x, obs.y) > 900.0) kept.push_back(p);
+            }
+        } else {
+            double min2 = 0.0, max2 = 16.0;
+            Band(obs.area, min2, max2);
+            for (const auto& p : candidates) {
+                const double d = Dist2(p.x, p.y, obs.x, obs.y);
+                if (d >= min2 && d <= max2) kept.push_back(p);
+            }
+        }
+        if (kept.empty()) {
+            if (!rebased) {
+                fillGrid();
+                applyObs(obs, true);
+                return;
+            }
+            lastObsValid = true;
+            lastObs = obs;
+            return;
+        }
+        candidates.swap(kept);
+        lastObsValid = true;
+        lastObs = obs;
+    }
+    GeigerPoint centroid() const {
+        if (candidates.empty()) return {0, 0};
+        std::uint64_t sx = 0, sy = 0;
+        for (const auto& p : candidates) {
+            sx += static_cast<std::uint64_t>(p.x);
+            sy += static_cast<std::uint64_t>(p.y);
+        }
+        return {static_cast<int>(sx / candidates.size()), static_cast<int>(sy / candidates.size())};
+    }
+    std::vector<GeigerPoint> buildProbePoints(const GeigerPoint& anchor, int sig) const {
+        int r = 30, step = 8;
+        if (sig == 1) { r = 15; step = 4; }
+        else if (sig == 2) { r = 8; step = 2; }
+        else if (sig == 4) { r = 4; step = 1; }
+        std::vector<GeigerPoint> pts;
+        std::unordered_set<std::uint32_t> seen;
+        auto add = [&](int x, int y) {
+            x = std::clamp(x, 0, std::max(0, gridWidth - 1));
+            y = std::clamp(y, gridMinY, std::max(gridMinY, gridMaxY));
+            GeigerPoint p{x, y};
+            if (seen.insert(Key(x, y)).second) pts.push_back(p);
+        };
+        const int r2 = r * r;
+        for (int dy = -r; dy <= r; dy += step) {
+            for (int dx = -r; dx <= r; dx += step) {
+                if (dx * dx + dy * dy <= r2) add(anchor.x + dx, anchor.y + dy);
+            }
+        }
+        if (candidates.size() <= 24) {
+            for (const auto& c : candidates) {
+                add(c.x, c.y);
+                add(c.x + 1, c.y);
+                add(c.x - 1, c.y);
+                add(c.x, c.y + 1);
+                add(c.x, c.y - 1);
+            }
+        }
+        if (pts.empty()) pts.push_back(anchor);
+        return pts;
+    }
+    double scoreProbe(const GeigerPoint& p, const GeigerObs& focus) const {
+        double nil = 0, red = 0, yellow = 0, green = 0, rapid = 0;
+        for (const auto& src : candidates) {
+            switch (Classify(Dist2(p.x, p.y, src.x, src.y))) {
+                case 4: rapid += 1; break;
+                case 2: green += 1; break;
+                case 1: yellow += 1; break;
+                case 0: red += 1; break;
+                default: nil += 1; break;
+            }
+        }
+        const double total = std::max(1.0, static_cast<double>(candidates.size()));
+        const double biggest = std::max({nil, red, yellow, green, rapid});
+        double closeBonus = (rapid * 0.65 + green * 0.35 + yellow * 0.08) / total;
+        double badPenalty = (nil * 0.30 + red * 0.16) / total;
+        if (focus.has) {
+            if (focus.area == 0) {
+                badPenalty = nil * 0.35 / total;
+            } else if (focus.area == 4) {
+                closeBonus = (rapid * 0.9 + green * 0.15) / total;
+                badPenalty = (yellow * 0.20 + red * 0.45 + nil * 0.65) / total;
+            }
+        }
+        auto it = history.find(Key(p.x, p.y));
+        const double repeat = (it != history.end() ? it->second : 0) * 0.18;
+        const double move = std::sqrt(Dist2(p.x, p.y, focus.x, focus.y)) * 0.012;
+        return biggest / total + badPenalty - closeBonus + repeat + move;
+    }
+    GeigerPoint chooseProbe() {
+        if (candidates.empty()) return {0, 0};
+        GeigerPoint anchor;
+        int sig = 0;
+        GeigerObs focus;
+        if (lastObsValid && lastObs.has) {
+            anchor = {lastObs.x, lastObs.y};
+            sig = lastObs.area;
+            focus = lastObs;
+        } else {
+            anchor = centroid();
+            focus = GeigerObs{false, 0, anchor.x, anchor.y};
+        }
+        const auto probes = buildProbePoints(anchor, sig);
+        GeigerPoint best = probes.front();
+        double bestScore = std::numeric_limits<double>::infinity();
+        for (const auto& pt : probes) {
+            const double s = scoreProbe(pt, focus);
+            if (s < bestScore) { bestScore = s; best = pt; }
+        }
+        history[Key(best.x, best.y)] += 1;
+        return best;
+    }
+    void penalize(int x, int y, int amount) {
+        history[Key(x, y)] += amount;
+    }
 };
 
 bool TileNeedsExtra(std::uint16_t fg)
@@ -799,9 +1107,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::vector<std::uint16_t> tileBg;
         std::unordered_map<int, BotTileExtraInfo> tileExtras;
         std::map<int, int> inventoryCounts;
+        std::unordered_set<int> inventoryActive;
         {
             std::lock_guard<std::mutex> lk(runtime.mu);
             inventoryCounts = runtime.inventory;
+            inventoryActive = runtime.inventoryActive;
         }
         std::vector<BotDrop> drops;
         std::uint32_t dropIdCounter = 0;
@@ -847,6 +1157,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int rotTx = -1, rotTy = -1;
         int rotWarpTries = 0;
         bool rotEnabledPrev = false;
+        bool rotPausedForGeiger = false;
         bool rotMapPending = false;
         ExtMode extMode = ExtMode::None;
         ExtState extState = ExtState::Init;
@@ -866,6 +1177,87 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::string extCfgFarm;
         std::string extCfgStorage;
         int extCfgSeed = -1;
+        enum class GeigerPhase { Decide, MoveProbe, SettleProbe, MeasureProbe };
+        GeigerPhase gPhase = GeigerPhase::Decide;
+        bool gPrevOn = false;
+        bool gMapPending = false;
+        bool gSigValid = false;
+        int gSigX = 0, gSigY = 0, gSigArea = 0;
+        std::uint64_t gSigTs = 0;
+        bool gGreenValid = false;
+        int gGreenX = 0, gGreenY = 0, gGreenCount = 0;
+        std::uint64_t gGreenAt = 0;
+        bool gWorn = false;
+        bool gWearPending = false;
+        std::uint64_t gWearAt = 0;
+        GeigerSearchState gSearch;
+        std::uint64_t gLastSignalTs = 0;
+        std::map<int, int> gBaseInv;
+        int gBaseCharged = 0, gBaseDead = 0;
+        std::uint64_t gRechargeUntil = 0;
+        bool gPendingDeposit = false;
+        std::string gLastWorld;
+        std::string gHuntRaw, gDepotRaw, gPickupRaw, gDropIdsRaw;
+        std::vector<std::string> gHuntWorlds, gDepotWorlds, gPickupWorlds;
+        std::unordered_set<int> gPrizeIds;
+        bool gPrizeBuilt = false;
+        std::uint64_t gLogNextAt = 0;
+        bool gWarpSent = false;
+        std::string gWarpTargetNorm;
+        std::uint64_t gWarpSince = 0;
+        int gWarpTries = 0;
+        std::uint64_t gWarpRetryAt = 0;
+        GeigerPoint gProbeTarget;
+        bool gMoveActive = false;
+        std::uint64_t gMoveUntil = 0;
+        std::uint64_t gSettleUntil = 0;
+        bool gMeasureClose = false;
+        std::uint64_t gMeasureBaseline = 0, gMeasureDeadline = 0;
+        bool gMeasureHasObs = false;
+        GeigerObs gMeasureObs;
+        std::uint64_t gRejoinWaitUntil = 0;
+        std::uint64_t gPickupEnteredAt = 0;
+        std::uint64_t gPickupNextScan = 0;
+        int gPickupEmptyScans = 0;
+        std::size_t gPickupOffset = 0;
+        std::uint64_t gPickupRetryAfter = 0;
+        bool gPickupWaiting = false;
+        std::uint64_t gPickupSentAt = 0;
+        int gPickupTotalBefore = 0;
+        std::unordered_set<std::uint32_t> gPickupSkip;
+        std::vector<int> gDropQueue;
+        int gDropItem = 0;
+        bool gDropSent = false;
+        std::uint64_t gDropSentAt = 0;
+        int gDropTries = 0;
+        int gDropBefore = 0;
+        std::uint64_t gDropNextAt = 0;
+        enum class GhostPhase { Idle, Move, MoveWait, PunchBefore, PlaceWait, PunchAfter };
+        GhostPhase hPhase = GhostPhase::Idle;
+        bool hPrevOn = false;
+        bool hMapPending = false;
+        int hNpcId = 0;
+        int npcPktLogs = 0;
+        int hTargetX = 0, hTargetY = 0;
+        std::uint64_t hNextAt = 0;
+        bool hMoveActive = false;
+        std::uint64_t hMoveUntil = 0;
+        int hRewardBefore = 0;
+        std::uint64_t hPunchStartAt = 0;
+        std::string hLastWorld;
+        std::string hNpcSig;
+        std::unordered_map<int, std::uint64_t> hDone;
+        bool hStoring = false;
+        bool hWarpSent = false;
+        std::string hWarpTargetNorm;
+        std::uint64_t hWarpSince = 0;
+        int hWarpTries = 0;
+        std::uint64_t hWarpRetryAt = 0;
+        std::uint64_t hStorageWarnAt = 0;
+        std::vector<std::pair<int, int>> hDropQueue;
+        int hDropItem = 0, hDropWant = 0, hDropBefore = 0, hDropTries = 0;
+        bool hDropAll = true, hDropSent = false;
+        std::uint64_t hDropSentAt = 0, hDropNextAt = 0;
         std::string rotPendingWorld;
         std::string rotPendingId;
         std::unordered_map<int, std::uint64_t> rotSkipUntil;
@@ -1053,6 +1445,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         auto syncInventory = [&]() {
             std::lock_guard<std::mutex> lk(runtime.mu);
             runtime.inventory = inventoryCounts;
+            runtime.inventoryActive = inventoryActive;
         };
         auto syncDrops = [&]() {
             std::vector<BotDropInfo> infos;
@@ -1358,8 +1751,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (peer) client.Send(peer, MakeTextPacket(text), true);
         };
         auto rotationAutoCollect = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
-                                       std::uint64_t now, bool force, int onlyItem) -> bool {
-            if ((!force && !cfg.autoCollect) || !hasPos || drops.empty()) return false;
+                                       std::uint64_t now, bool force, int onlyItem, bool ghost = false) -> bool {
+            if ((!force && !ghost && !cfg.autoCollect) || !hasPos || drops.empty()) return false;
             int delay = std::clamp(cfg.collectDelayMs, 50, 1000);
             if (now - lastCollectMs < static_cast<std::uint64_t>(delay)) return false;
             lastCollectMs = now;
@@ -1396,16 +1789,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 pendingCollected[d.netId] = { d.itemId, d.amount, now + 1000 };
                 ++sent;
             }
-            if (sent > 0) {
-                runtime.Log(std::string(force ? "Collect (rotation): " : "Collect: ") + std::to_string(sent) +
-                            "/" + std::to_string(inRange) + " radius " + std::to_string(R) + " tiles at (" +
-                            std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
-            } else if (now - lastCollectDiagMs >= 2000) {
-                lastCollectDiagMs = now;
-                runtime.Log("Collect: 0 in radius " + std::to_string(R) + " tiles (" +
-                            std::to_string(snap.size()) + " tracked, nearest " +
-                            std::to_string(nearestDist) + " tiles)");
-            }
+            if (sent == 0 && now - lastCollectDiagMs >= 2000) lastCollectDiagMs = now;
             return sent > 0;
         };
         auto rotSplitWorld = [](const std::string& value, std::string& world, std::string& id) {
@@ -1433,7 +1817,6 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             std::string request = rotPendingWorld;
             if (!id.empty()) request += "|" + id;
             runtime.RequestWarp(request);
-            runtime.Log(std::string(tag) + " warp: " + request);
             return true;
         };
         auto rotZigzagScan = [&](auto&& visit) {
@@ -1508,6 +1891,32 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             const bool extPlant = cfg.plantEnabled && !cfg.bfIdEnabled;
             const bool extHarvest = cfg.harvestEnabled && !cfg.bfIdEnabled && !extPlant;
             const ExtMode reqExt = extPlant ? ExtMode::Plant : (extHarvest ? ExtMode::Harvest : ExtMode::None);
+            if ((cfg.geigerEnabled || cfg.ghostEnabled) && !cfg.bfIdEnabled) {
+                if (!rotPausedForGeiger) {
+                    rotPausedForGeiger = true;
+                    rotMapPending = false;
+                    extMapPending = false;
+                    const char* who = cfg.ghostEnabled ? "Ghost" : "Geiger";
+                    if (rotEnabledPrev) {
+                        rotEnabledPrev = false;
+                        rotResetCycle();
+                        runtime.Log(std::string("Rot: paused for ") + who);
+                    }
+                    if (extMode != ExtMode::None) {
+                        extMode = ExtMode::None;
+                        extState = ExtState::Init;
+                        extRestockAt = 0;
+                        extSeedTaken = false;
+                        extCfgSeed = -1;
+                        extCfgFarm.clear();
+                        extCfgStorage.clear();
+                        rotResetCycle();
+                        runtime.Log(std::string("Ext: paused for ") + who);
+                    }
+                }
+                return;
+            }
+            rotPausedForGeiger = false;
             if ((!cfg.rotationEnabled && reqExt == ExtMode::None) || cfg.bfIdEnabled) {
                 rotMapPending = false;
                 extMapPending = false;
@@ -2962,6 +3371,1273 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             }
         };
 
+        auto geigerTick = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
+                              std::uint64_t now) {
+            auto gMoveClear = [&]() {
+                gMoveActive = false;
+                gMoveUntil = 0;
+                rotAction = RotAction::None;
+                rotTpQueue.clear();
+            };
+            auto gMoveStart = [&](int tx, int ty) -> int {
+                const int r = rotStartWalk(tx, ty, false, now);
+                if (r != 1) return r;
+                gMoveActive = true;
+                gMoveUntil = now + 5000 + static_cast<std::uint64_t>(rotTpQueue.size()) * 50;
+                return 1;
+            };
+            auto gMovePoll = [&]() -> int {
+                if (!gMoveActive) return 0;
+                if (now < rotTpNextMs) return 0;
+                if (!rotTpQueue.empty()) {
+                    auto p = rotTpQueue.front();
+                    rotTpQueue.pop_front();
+                    rotSendStateStep(p.first, p.second, p.first < localTileX);
+                    rotTpNextMs = now + (rotTpQueue.empty() ? 120 : 15);
+                    return 0;
+                }
+                if (now >= gMoveUntil) {
+                    gMoveActive = false;
+                    return -1;
+                }
+                gMoveActive = false;
+                return 1;
+            };
+            if (!cfg.geigerEnabled || cfg.bfIdEnabled || cfg.ghostEnabled) {
+                if (gPrevOn) {
+                    gPrevOn = false;
+                    if (!cfg.rotationEnabled && !cfg.plantEnabled && !cfg.harvestEnabled) {
+                        gMoveClear();
+                    } else {
+                        gMoveActive = false;
+                        gMoveUntil = 0;
+                    }
+                    gPhase = GeigerPhase::Decide;
+                    gSearch.resetHunt();
+                    gSearch.signalRefreshAttempts = 0;
+                    gWarpSent = false;
+                    gWarpTargetNorm.clear();
+                    gWarpTries = 0;
+                    gPendingDeposit = false;
+                    gDropQueue.clear();
+                    gDropItem = 0;
+                    gDropSent = false;
+                    gRechargeUntil = 0;
+                    gSigValid = false;
+                    gGreenValid = false;
+                    gPickupWaiting = false;
+                    gPickupSkip.clear();
+                    gPickupEmptyScans = 0;
+                    gPickupOffset = 0;
+                    gPickupRetryAfter = 0;
+                    gPickupEnteredAt = 0;
+                    gPickupNextScan = 0;
+                    gWorn = false;
+                    gWearPending = false;
+                    gRejoinWaitUntil = 0;
+                }
+                return;
+            }
+            auto gLog = [&](const std::string&) {};
+            if (!gPrevOn) {
+                gPrevOn = true;
+                gPhase = GeigerPhase::Decide;
+                gSearch.resetHunt();
+                gSearch.signalRefreshAttempts = 0;
+                gSigValid = false;
+                gGreenValid = false;
+                gWarpSent = false;
+                gWarpTargetNorm.clear();
+                gWarpTries = 0;
+                gPendingDeposit = false;
+                gDropQueue.clear();
+                gDropItem = 0;
+                gDropSent = false;
+                gRechargeUntil = 0;
+                gPickupWaiting = false;
+                gPickupSkip.clear();
+                gPickupEmptyScans = 0;
+                gPickupOffset = 0;
+                gPickupRetryAfter = 0;
+                gPickupEnteredAt = 0;
+                gPickupNextScan = 0;
+                gWorn = false;
+                gWearPending = false;
+                gRejoinWaitUntil = 0;
+                gLastSignalTs = 0;
+                gLastWorld.clear();
+                gLog("automation enabled");
+            }
+            if (cfg.geigerHuntWorlds != gHuntRaw) {
+                gHuntRaw = cfg.geigerHuntWorlds;
+                gHuntWorlds = GeigerParseWorlds(gHuntRaw);
+            }
+            if (cfg.geigerDepotWorlds != gDepotRaw) {
+                gDepotRaw = cfg.geigerDepotWorlds;
+                gDepotWorlds = GeigerParseWorlds(gDepotRaw);
+            }
+            if (cfg.geigerPickupWorlds != gPickupRaw) {
+                gPickupRaw = cfg.geigerPickupWorlds;
+                gPickupWorlds = GeigerParseWorlds(gPickupRaw);
+                gPickupOffset = 0;
+                gPickupEmptyScans = 0;
+                gPickupRetryAfter = 0;
+                gPickupNextScan = 0;
+                gPickupEnteredAt = 0;
+                gPickupSkip.clear();
+            }
+            if (!gPrizeBuilt) {
+                gPrizeIds = GeigerBuildPrizeIds(kGeigerDropIds);
+                gPrizeBuilt = true;
+            }
+            const int item = kGeigerItemId;
+            const int rechargeMin = kGeigerRechargeMin;
+            const int maxSteps = kGeigerMaxSteps;
+            const int waitMs = kGeigerSignalWaitMs;
+            const int settleMs = kGeigerSettleMs;
+            const int pickupScanMs = kGeigerPickupScanMs;
+            const int pickupEmptyLimit = kGeigerPickupEmptyScans;
+            const std::string curWorldNorm = rotMainName(worldName);
+
+            auto gTargetNorm = [&](const std::string& target) -> std::string {
+                std::string w, id;
+                rotSplitWorld(target, w, id);
+                return NormalizeWorldName(w);
+            };
+            auto gPickWorld = [&](const std::vector<std::string>& list, std::size_t offset) -> std::string {
+                if (list.empty()) return {};
+                return list[offset % list.size()];
+            };
+
+            if (gMapPending) {
+                gMapPending = false;
+                gSigValid = false;
+                gGreenValid = false;
+                gSearch.resetHunt();
+                gPhase = GeigerPhase::Decide;
+                gMoveClear();
+                gWarpSent = false;
+                gWarpTargetNorm.clear();
+                gWarpTries = 0;
+                gWarpSince = 0;
+                rotPendingWorld.clear();
+                rotPendingId.clear();
+                rotPendingSince = 0;
+                gPickupEnteredAt = 0;
+                gPickupNextScan = 0;
+                gPickupWaiting = false;
+                gPickupSkip.clear();
+                gRejoinWaitUntil = 0;
+            }
+            if (!inWorld && curWorldNorm != "EXIT") return;
+            if (curWorldNorm != gLastWorld) {
+                gLastWorld = curWorldNorm;
+                gMoveClear();
+                gSearch.resetHunt();
+                gPhase = GeigerPhase::Decide;
+                gSigValid = false;
+                gGreenValid = false;
+                gWarpSent = false;
+                gWarpTargetNorm.clear();
+                gWarpTries = 0;
+                rotPendingWorld.clear();
+                rotPendingId.clear();
+                rotPendingSince = 0;
+                gPickupEnteredAt = 0;
+                gPickupNextScan = 0;
+                gPickupWaiting = false;
+                gPickupSkip.clear();
+                gPickupEmptyScans = 0;
+                gPickupOffset = 0;
+                gDropQueue.clear();
+                gDropItem = 0;
+                gDropSent = false;
+                gWearPending = false;
+            }
+            if (now < gRejoinWaitUntil) return;
+
+            auto gTravel = [&](const std::string& target, const char* tag) -> bool {
+                if (Trim(target).empty()) return false;
+                std::string w, id;
+                rotSplitWorld(target, w, id);
+                const std::string norm = NormalizeWorldName(w);
+                if (norm.empty()) return false;
+                if (inWorld && worldW > 0 && worldH > 0 && rotMainName(worldName) == norm) {
+                    if (gWarpSent) {
+                        gLog(std::string("arrived ") + worldName + " (" + tag + ")");
+                        gWarpSent = false;
+                        gWarpTargetNorm.clear();
+                        rotPendingWorld.clear();
+                        rotPendingId.clear();
+                        rotPendingSince = 0;
+                        gWarpTries = 0;
+                    }
+                    return false;
+                }
+                if (now < gWarpRetryAt) return true;
+                if (!gWarpSent || rotPendingWorld.empty()) {
+                    rotPendingWorld.clear();
+                    rotPendingId.clear();
+                    rotPendingSince = 0;
+                    if (rotRequestWarpTo(target, "Geiger")) {
+                        gWarpSent = true;
+                        gWarpTargetNorm = norm;
+                        gWarpSince = now;
+                        gLog(std::string("warp ") + target + " (" + tag + ")");
+                    }
+                    return true;
+                }
+                if (now - gWarpSince > 8000) {
+                    gLog(std::string("warp timeout ") + target);
+                    rotPendingWorld.clear();
+                    rotPendingId.clear();
+                    rotPendingSince = 0;
+                    gWarpSent = false;
+                    ++gWarpTries;
+                    if (gWarpTries >= 3) {
+                        gWarpTries = 0;
+                        gWarpRetryAt = now + 2000;
+                    }
+                }
+                return true;
+            };
+
+            auto gRefreshHunt = [&]() {
+                gMoveClear();
+                gSearch.resetHunt();
+                gPhase = GeigerPhase::Decide;
+                gMeasureHasObs = false;
+                if (gHuntWorlds.empty()) {
+                    gSearch.signalRefreshAttempts = 0;
+                    return;
+                }
+                const std::string target = gHuntWorlds[0];
+                rotPendingWorld.clear();
+                rotPendingId.clear();
+                rotPendingSince = 0;
+                if (rotRequestWarpTo(target, "Geiger")) {
+                    gWarpSent = true;
+                    gWarpTargetNorm = gTargetNorm(target);
+                    gWarpSince = now;
+                    gLog("rejoin " + target);
+                }
+                gRejoinWaitUntil = now + 1800;
+            };
+
+            auto gDetectPrize = [&]() -> bool {
+                if (invCount(item) < gBaseCharged || invCount(kGeigerDeadCounterId) > gBaseDead) {
+                    return true;
+                }
+                for (int id : gPrizeIds) {
+                    int base = 0;
+                    auto it = gBaseInv.find(id);
+                    if (it != gBaseInv.end()) base = it->second;
+                    if (invCount(id) > base) return true;
+                }
+                return false;
+            };
+            auto gCollectNear = [&](bool any, int only1, int only2, float radiusTiles) -> int {
+                if (!hasPos || drops.empty()) return 0;
+                const float rPx = radiusTiles * 32.0f;
+                int sent = 0;
+                for (const auto& d : drops) {
+                    if (!d.hasPos) continue;
+                    if (pendingCollected.count(d.netId)) continue;
+                    if (d.seenAt != 0 && now < d.seenAt + 250) continue;
+                    if (any) {
+                        if (cfg.antiTakeGems && d.itemId == 112) continue;
+                        if (std::find(cantTake.begin(), cantTake.end(), d.itemId) != cantTake.end()) continue;
+                    } else if (d.itemId != only1 && d.itemId != only2) {
+                        continue;
+                    }
+                    if (std::fabs(posPx - d.px) > rPx || std::fabs(posPy - d.py) > rPx) continue;
+                    GameUpdatePacket cp{};
+                    cp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateObjectRequest);
+                    cp.netId = 0xFFFFFFFFu;
+                    cp.targetNetId = static_cast<std::int32_t>(d.netId);
+                    cp.value = d.netId;
+                    cp.vectorX = d.px;
+                    cp.vectorY = d.py;
+                    cp.intX = static_cast<int>(d.px / 32.0f);
+                    cp.intY = static_cast<int>(d.py / 32.0f);
+                    sendGame(cp);
+                    pendingCollected[d.netId] = {d.itemId, d.amount, now + 1000};
+                    ++sent;
+                }
+                if (sent > 0) {
+                    gLog("collect sent " + std::to_string(sent));
+                }
+                return sent;
+            };
+            auto gOnPrize = [&]() {
+                std::string gained;
+                for (int id : gPrizeIds) {
+                    int base = 0;
+                    auto it = gBaseInv.find(id);
+                    if (it != gBaseInv.end()) base = it->second;
+                    int cur = invCount(id);
+                    if (cur > base) {
+                        if (!gained.empty()) gained += ", ";
+                        gained += std::to_string(cur - base) + "x id " + std::to_string(id);
+                    }
+                }
+                gLog("prize found" + (gained.empty() ? std::string() : (" loot: " + gained)));
+                if (gSigValid) gLastSignalTs = std::max(gLastSignalTs, gSigTs);
+                gRechargeUntil = now + static_cast<std::uint64_t>(rechargeMin > 0 ? rechargeMin : 30) * 60000ULL;
+                gPendingDeposit = true;
+                gWorn = false;
+                gWearPending = false;
+                gSearch.resetHunt();
+                gSearch.signalRefreshAttempts = 0;
+                gPhase = GeigerPhase::Decide;
+                gMoveClear();
+                gCollectNear(true, 0, 0, 5.0f);
+            };
+            auto gObserve = [&](const GeigerObs& obs) {
+                gSearch.applyObs(obs);
+                if (obs.has) {
+                    gSearch.noSignalProbes = 0;
+                    gSearch.signalRefreshAttempts = 0;
+                } else if (++gSearch.noSignalProbes >= (gSearch.signalRefreshAttempts == 0 ? 2 : 3)) {
+                    gLog("no geiger particles; refreshing hunt session");
+                    if (!gHuntWorlds.empty()) {
+                        if (gSearch.signalRefreshAttempts == 0) {
+                            gSearch.signalRefreshAttempts = 1;
+                        } else {
+                            gSearch.signalRefreshAttempts = 2;
+                            gWorn = false;
+                        }
+                        gRefreshHunt();
+                    } else {
+                        gSearch.resetHunt();
+                        gPhase = GeigerPhase::Decide;
+                    }
+                }
+            };
+            auto gDropTick = [&](std::uint64_t t) -> bool {
+                if (gDropItem == 0 && !gDropSent) {
+                    while (!gDropQueue.empty() && invCount(gDropQueue.front()) <= 0) {
+                        gDropQueue.erase(gDropQueue.begin());
+                    }
+                    if (gDropQueue.empty()) return false;
+                    gDropItem = gDropQueue.front();
+                    gDropQueue.erase(gDropQueue.begin());
+                    gDropBefore = invCount(gDropItem);
+                    gDropTries = 0;
+                    gDropSent = false;
+                    gDropNextAt = t + 100;
+                    return true;
+                }
+                if (t < gDropNextAt) return true;
+                if (!gDropSent) {
+                    bool busy = false;
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        busy = runtime.pendingDialog != BotPendingDialog::None;
+                    }
+                    if (busy) {
+                        gDropNextAt = t + 100;
+                        return true;
+                    }
+                    const int cnt = invCount(gDropItem);
+                    if (cnt <= 0) {
+                        gDropItem = 0;
+                        gDropNextAt = t + 100;
+                        return true;
+                    }
+                    if (gDropTries >= 3) {
+                        gLog("deposit drop failed after 3 tries item=" + std::to_string(gDropItem));
+                        gDropItem = 0;
+                        gDropNextAt = t + 100;
+                        return true;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        runtime.pendingDialog = BotPendingDialog::Drop;
+                        runtime.pendingItemId = static_cast<std::uint32_t>(gDropItem);
+                        runtime.pendingCount = static_cast<std::uint32_t>(cnt);
+                    }
+                    char body[256];
+                    std::snprintf(body, sizeof(body), "action|drop\n|itemID|%d\n", gDropItem);
+                    runtime.QueueText(2, body);
+                    gDropBefore = cnt;
+                    gDropSent = true;
+                    gDropSentAt = t;
+                    ++gDropTries;
+                    gLog("deposit drop item=" + std::to_string(gDropItem) +
+                         " count=" + std::to_string(cnt));
+                    return true;
+                }
+                if (t - gDropSentAt < 800) return true;
+                const int after = invCount(gDropItem);
+                if (after < gDropBefore) {
+                    gDropSent = false;
+                    gDropNextAt = t + 100;
+                    if (after <= 0) {
+                        gLog("deposit confirmed item=" + std::to_string(gDropItem));
+                        gDropItem = 0;
+                    } else {
+                        gDropTries = 0;
+                    }
+                    return true;
+                }
+                if (t - gDropSentAt > 1500) {
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                            runtime.pendingItemId == static_cast<std::uint32_t>(gDropItem)) {
+                            runtime.pendingDialog = BotPendingDialog::None;
+                        }
+                    }
+                    gDropSent = false;
+                    gDropNextAt = t + 100;
+                }
+                return true;
+            };
+
+            if (gPhase == GeigerPhase::MoveProbe) {
+                if (!gMoveActive) {
+                    gSearch.penalize(gProbeTarget.x, gProbeTarget.y, 3);
+                    gPhase = GeigerPhase::Decide;
+                    return;
+                }
+                const int oc = gMovePoll();
+                if (oc == 0) return;
+                if (oc < 0) {
+                    gMoveClear();
+                    gSearch.penalize(gProbeTarget.x, gProbeTarget.y, 3);
+                    gLog("probe move failed (" + std::to_string(gProbeTarget.x) + "," +
+                         std::to_string(gProbeTarget.y) + ")");
+                    gPhase = GeigerPhase::Decide;
+                    return;
+                }
+                gMoveClear();
+                if (localTileX != gProbeTarget.x || localTileY != gProbeTarget.y) {
+                    gSearch.penalize(gProbeTarget.x, gProbeTarget.y, 3);
+                    gLog("probe not reached (" + std::to_string(gProbeTarget.x) + "," +
+                         std::to_string(gProbeTarget.y) + ")");
+                    gPhase = GeigerPhase::Decide;
+                    return;
+                }
+                ++gSearch.steps;
+                gPhase = GeigerPhase::SettleProbe;
+                gSettleUntil = now + static_cast<std::uint64_t>(settleMs);
+                return;
+            }
+            if (gPhase == GeigerPhase::SettleProbe) {
+                if (now < gSettleUntil) return;
+                std::uint64_t baseline = gLastSignalTs;
+                if (gSigValid) baseline = std::max(baseline, gSigTs);
+                const bool close =
+                    (gSearch.lastObsValid && gSearch.lastObs.has &&
+                     (gSearch.lastObs.area == 2 || gSearch.lastObs.area == 4)) ||
+                    gSearch.candidates.size() <= 8;
+                gMeasureClose = close;
+                gMeasureBaseline = baseline;
+                gMeasureDeadline = now + (close ? 4400ULL : static_cast<std::uint64_t>(waitMs));
+                gMeasureHasObs = false;
+                gMeasureObs = GeigerObs{false, 0, gProbeTarget.x, gProbeTarget.y};
+                gPhase = GeigerPhase::MeasureProbe;
+                return;
+            }
+            if (gPhase == GeigerPhase::MeasureProbe) {
+                if (gDetectPrize()) {
+                    gCollectNear(true, 0, 0, 5.0f);
+                    gOnPrize();
+                    return;
+                }
+                if (gSigValid && gSigTs > gMeasureBaseline) {
+                    gMeasureBaseline = gSigTs;
+                    gLastSignalTs = std::max(gLastSignalTs, gSigTs);
+                    if (gSigArea == 3) {
+                        gCollectNear(true, 0, 0, 5.0f);
+                        gOnPrize();
+                        return;
+                    }
+                    gMeasureObs = GeigerObs{true, gSigArea, gSigX, gSigY};
+                    gMeasureHasObs = true;
+                    if (!gMeasureClose) {
+                        gObserve(gMeasureObs);
+                        gPhase = GeigerPhase::Decide;
+                        return;
+                    }
+                }
+                if (now >= gMeasureDeadline) {
+                    const GeigerObs obs = gMeasureHasObs
+                                              ? gMeasureObs
+                                              : GeigerObs{false, 0, gProbeTarget.x, gProbeTarget.y};
+                    gObserve(obs);
+                    if ((obs.has && (obs.area == 2 || obs.area == 4)) ||
+                        gSearch.candidates.size() == 1) {
+                        gCollectNear(true, 0, 0, 5.0f);
+                    }
+                    gPhase = GeigerPhase::Decide;
+                }
+                return;
+            }
+
+            if (now < gRechargeUntil) {
+                if (gPendingDeposit) {
+                    std::vector<int> plan;
+                    for (int id : gPrizeIds) {
+                        if (id == item || id == kGeigerDeadCounterId) continue;
+                        if (invCount(id) > 0) plan.push_back(id);
+                    }
+                    if (plan.empty()) {
+                        gPendingDeposit = false;
+                        gDropQueue.clear();
+                        gDropItem = 0;
+                        gDropSent = false;
+                    } else if (gDepotWorlds.empty()) {
+                        gLog("prize deposit skipped: no depot configured");
+                        gPendingDeposit = false;
+                    } else {
+                        const std::string target = gPickWorld(gDepotWorlds, 0);
+                        if (gTravel(target, "depot")) return;
+                        if (gDropQueue.empty() && gDropItem == 0 && !gDropSent) {
+                            gDropQueue = plan;
+                            gLog("depositing " + std::to_string(plan.size()) + " prize stacks");
+                        }
+                        if (gDropTick(now)) return;
+                        gPendingDeposit = false;
+                        gLog("prize deposit done");
+                    }
+                }
+                if (!gPendingDeposit && !gHuntWorlds.empty()) {
+                    const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                    if (gTravel(hunt, "hunt-recharge")) return;
+                }
+                return;
+            }
+            gPendingDeposit = false;
+
+            const int charged = invCount(item);
+            const int dead = invCount(kGeigerDeadCounterId);
+            if (charged <= 0) {
+                gSearch.resetHunt();
+                gPhase = GeigerPhase::Decide;
+                gMoveClear();
+                if (dead > 0) {
+                    if (!gHuntWorlds.empty()) {
+                        const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                        if (gTravel(hunt, "wait-charge")) return;
+                    }
+                    if (now >= gLogNextAt) {
+                        gLogNextAt = now + 3000;
+                        gLog("holding dead counter, waiting for charge");
+                    }
+                    return;
+                }
+                if (gPickupWorlds.empty()) {
+                    if (now >= gLogNextAt) {
+                        gLogNextAt = now + 3000;
+                        gLog("no charged geiger and no pickup world configured");
+                    }
+                    return;
+                }
+                if (now < gPickupRetryAfter) return;
+                const std::string target = gPickWorld(gPickupWorlds, gPickupOffset);
+                if (gTravel(target, "pickup")) {
+                    gPickupEnteredAt = 0;
+                    gPickupWaiting = false;
+                    return;
+                }
+                if (gPickupEnteredAt == 0) {
+                    gPickupEnteredAt = now;
+                    gPickupNextScan = now + 800;
+                }
+                if (now < gPickupEnteredAt + 800) return;
+                if (gPickupWaiting) {
+                    const int total = invCount(item) + invCount(kGeigerDeadCounterId);
+                    if (total > gPickupTotalBefore) {
+                        gLog("pickup counter collected");
+                        gPickupWaiting = false;
+                        gPickupSkip.clear();
+                        gPickupEmptyScans = 0;
+                        gPickupOffset = 0;
+                        gPickupNextScan = 0;
+                        gPickupEnteredAt = 0;
+                        return;
+                    }
+                    if (now - gPickupSentAt > 1500) {
+                        gPickupWaiting = false;
+                        gPickupNextScan = now + 300;
+                    }
+                    return;
+                }
+                if (gMoveActive) {
+                    const int oc = gMovePoll();
+                    if (oc == 0) return;
+                    if (oc < 0) {
+                        gMoveClear();
+                        gPickupNextScan = now + 300;
+                        return;
+                    }
+                }
+                const BotDrop* targetDrop = nullptr;
+                float bestKey = 1e30f;
+                for (const auto& d : drops) {
+                    if (!d.hasPos) continue;
+                    if (d.itemId != item && d.itemId != kGeigerDeadCounterId) continue;
+                    if (pendingCollected.count(d.netId)) continue;
+                    if (gPickupSkip.count(d.netId)) continue;
+                    if (d.seenAt != 0 && now < d.seenAt + 250) continue;
+                    const float dx = std::fabs(posPx - d.px);
+                    const float dy = std::fabs(posPy - d.py);
+                    const float dist = std::max(dx, dy) / 32.0f;
+                    const float key = (d.itemId == item ? 0.0f : 1000000.0f) + dist;
+                    if (key < bestKey) {
+                        bestKey = key;
+                        targetDrop = &d;
+                    }
+                }
+                if (!targetDrop) {
+                    if (now < gPickupNextScan) return;
+                    gPickupNextScan = now + static_cast<std::uint64_t>(pickupScanMs);
+                    ++gPickupEmptyScans;
+                    gLog("no counter object in pickup (" + std::to_string(gPickupEmptyScans) +
+                         "/" + std::to_string(pickupEmptyLimit) + ")");
+                    if (gPickupEmptyScans >= pickupEmptyLimit) {
+                        gPickupEmptyScans = 0;
+                        ++gPickupOffset;
+                        gPickupRetryAfter = now + 5000;
+                        gPickupSkip.clear();
+                        gPickupEnteredAt = 0;
+                        gPickupNextScan = 0;
+                        gLog("pickup depot exhausted, trying next depot shortly");
+                    }
+                    return;
+                }
+                const float dx = std::fabs(posPx - targetDrop->px);
+                const float dy = std::fabs(posPy - targetDrop->py);
+                const float dist = std::max(dx, dy) / 32.0f;
+                if (dist > 5.0f) {
+                    int standX = -1, standY = -1;
+                    if (!rotFindDestination(targetDrop->x, targetDrop->y, standX, standY)) {
+                        gPickupSkip.insert(targetDrop->netId);
+                        gLog("pickup object unreachable uid=" + std::to_string(targetDrop->netId));
+                        return;
+                    }
+                    if (localTileX == standX && localTileY == standY) return;
+                    if (!gMoveActive) {
+                        const int r = gMoveStart(standX, standY);
+                        if (r == 1) return;
+                        if (r == 0) return;
+                        gPickupSkip.insert(targetDrop->netId);
+                        gLog("pickup move failed uid=" + std::to_string(targetDrop->netId));
+                    }
+                    return;
+                }
+                GameUpdatePacket cp{};
+                cp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateObjectRequest);
+                cp.netId = 0xFFFFFFFFu;
+                cp.targetNetId = static_cast<std::int32_t>(targetDrop->netId);
+                cp.value = targetDrop->netId;
+                cp.vectorX = targetDrop->px;
+                cp.vectorY = targetDrop->py;
+                cp.intX = targetDrop->x;
+                cp.intY = targetDrop->y;
+                sendGame(cp);
+                pendingCollected[targetDrop->netId] = {targetDrop->itemId, targetDrop->amount, now + 1000};
+                gPickupTotalBefore = invCount(item) + invCount(kGeigerDeadCounterId);
+                gPickupSentAt = now;
+                gPickupWaiting = true;
+                gLog("pickup counter item=" + std::to_string(targetDrop->itemId) +
+                     " uid=" + std::to_string(targetDrop->netId));
+                return;
+            }
+
+            if (!gHuntWorlds.empty()) {
+                const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                if (gTravel(hunt, "hunt")) return;
+            }
+            if (!inWorld || worldW <= 0 || worldH <= 0) return;
+
+            if (!gWorn) {
+                if (gWearPending) {
+                    if (now < gWearAt) return;
+                    gWearPending = false;
+                }
+                GameUpdatePacket wp{};
+                wp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateRequest);
+                wp.value = static_cast<std::uint32_t>(item);
+                sendGame(wp);
+                gWorn = true;
+                gWearPending = true;
+                gWearAt = now + 700;
+                gLog("wear charged Geiger Counter");
+                return;
+            }
+
+            if (!gSearch.active) {
+                gSearch.resetCandidates(worldW, worldH, kGeigerMinY, kGeigerMaxY, kGeigerWorldWidth);
+                gBaseCharged = charged;
+                gBaseDead = dead;
+                gBaseInv = inventoryCounts;
+                gSearch.steps = 0;
+                gSearch.active = true;
+                gSearch.noSignalProbes = 0;
+                if (gSigValid && gSigTs > gLastSignalTs) {
+                    gLastSignalTs = gSigTs;
+                    if (gSigArea == 3) {
+                        gOnPrize();
+                        return;
+                    }
+                    gSearch.applyObs(GeigerObs{true, gSigArea, gSigX, gSigY});
+                }
+                if (gDetectPrize()) {
+                    gOnPrize();
+                    return;
+                }
+                return;
+            }
+            if (gSearch.steps >= maxSteps) {
+                gLog("probe budget reached, resetting hunt");
+                gSearch.resetHunt();
+                gPhase = GeigerPhase::Decide;
+                return;
+            }
+            if (gSearch.candidates.empty()) {
+                gSearch.resetCandidates(worldW, worldH, kGeigerMinY, kGeigerMaxY, kGeigerWorldWidth);
+                return;
+            }
+            const GeigerPoint target = gSearch.chooseProbe();
+            gProbeTarget = target;
+            int standX = -1, standY = -1;
+            if (!rotFindDestination(target.x, target.y, standX, standY) ||
+                standX != target.x || standY != target.y) {
+                gSearch.penalize(target.x, target.y, 3);
+                if (now >= gLogNextAt) {
+                    gLogNextAt = now + 3000;
+                    gLog("probe unreachable at (" + std::to_string(target.x) + "," +
+                         std::to_string(target.y) + ")");
+                }
+                return;
+            }
+            if (localTileX == target.x && localTileY == target.y) {
+                gPhase = GeigerPhase::SettleProbe;
+                gSettleUntil = now + static_cast<std::uint64_t>(settleMs);
+                return;
+            }
+            const int r = gMoveStart(target.x, target.y);
+            if (r == 1) {
+                gPhase = GeigerPhase::MoveProbe;
+                gLog("probe -> (" + std::to_string(target.x) + "," + std::to_string(target.y) + ")");
+                return;
+            }
+            gSearch.penalize(target.x, target.y, 3);
+            if (now >= gLogNextAt) {
+                gLogNextAt = now + 3000;
+                gLog("probe move failed at (" + std::to_string(target.x) + "," +
+                     std::to_string(target.y) + ")");
+            }
+        };
+
+        auto ghostTick = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake, std::uint64_t now) {            auto hMoveClear = [&]() {
+                hMoveActive = false;
+                hMoveUntil = 0;
+                rotAction = RotAction::None;
+                rotTpQueue.clear();
+            };
+            auto hMoveStart = [&](int tx, int ty) -> int {
+                const int r = rotStartWalk(tx, ty, false, now);
+                if (r != 1) return r;
+                hMoveActive = true;
+                hMoveUntil = now + 5000 + static_cast<std::uint64_t>(rotTpQueue.size()) * 50;
+                return 1;
+            };
+            auto hMovePoll = [&]() -> int {
+                if (!hMoveActive) return 0;
+                if (now < rotTpNextMs) return 0;
+                if (!rotTpQueue.empty()) {
+                    auto p = rotTpQueue.front();
+                    rotTpQueue.pop_front();
+                    rotSendStateStep(p.first, p.second, p.first < localTileX);
+                    rotTpNextMs = now + (rotTpQueue.empty() ? 120 : 15);
+                    return 0;
+                }
+                if (now >= hMoveUntil) {
+                    hMoveActive = false;
+                    return -1;
+                }
+                hMoveActive = false;
+                return 1;
+            };
+            const bool active = cfg.ghostEnabled && !cfg.bfIdEnabled;
+            if (!active) {
+                if (hPrevOn) {
+                    hPrevOn = false;
+                    if (!cfg.rotationEnabled && !cfg.plantEnabled && !cfg.harvestEnabled) {
+                        hMoveClear();
+                    } else {
+                        hMoveActive = false;
+                        hMoveUntil = 0;
+                    }
+                    hPhase = GhostPhase::Idle;
+                    hNpcId = 0;
+                    hNextAt = 0;
+                    hRewardBefore = 0;
+                    hDone.clear();
+                    hMapPending = false;
+                    hLastWorld.clear();
+                    hStoring = false;
+                    hWarpSent = false;
+                    hWarpRetryAt = 0;
+                    hDropQueue.clear();
+                    hDropItem = 0;
+                    hDropSent = false;
+                }
+                return;
+            }
+            auto hLog = [&](const std::string& msg) { runtime.Log("Ghost: " + msg); };
+            if (!hPrevOn) {
+                hPrevOn = true;
+                hPhase = GhostPhase::Idle;
+                hNpcId = 0;
+                hTargetX = hTargetY = 0;
+                hNextAt = 0;
+                hMoveActive = false;
+                hMoveUntil = 0;
+                hRewardBefore = 0;
+                hPunchStartAt = 0;
+                hDone.clear();
+                hMapPending = false;
+                hLastWorld.clear();
+                hStoring = false;
+                hWarpSent = false;
+                hWarpRetryAt = 0;
+                hStorageWarnAt = 0;
+                hDropQueue.clear();
+                hDropItem = 0;
+                hDropSent = false;
+                hNpcSig = "<reset>";
+                hLog("automation enabled");
+            }
+            const int trapId = kGhostTrapItemId;
+            const int rewardId = kGhostRewardItemId;
+            const int offsetY = kGhostPlaceOffsetY;
+            const int moveDelay = kGhostMoveDelayMs;
+            const int punchDelay = kGhostPunchDelayMs;
+            const int placeDelay = kGhostPlaceDelayMs;
+
+            if (hMapPending) {
+                hMapPending = false;
+                hMoveClear();
+                hPhase = GhostPhase::Idle;
+                hNpcId = 0;
+                hNextAt = 0;
+                hRewardBefore = 0;
+                hDone.clear();
+                hDropQueue.clear();
+                hDropItem = 0;
+                hDropSent = false;
+                hDropTries = 0;
+                hDropNextAt = 0;
+            }
+            if (!inWorld || worldW <= 0 || worldH <= 0 || !hasPos) return;
+            const std::string curWorld = rotMainName(worldName);
+            if (curWorld != hLastWorld) {
+                hLastWorld = curWorld;
+                hMoveClear();
+                hPhase = GhostPhase::Idle;
+                hNpcId = 0;
+                hNextAt = 0;
+                hRewardBefore = 0;
+                hDone.clear();
+                hNpcSig = "<reset>";
+                if (!hStoring) {
+                    hDropQueue.clear();
+                    hDropItem = 0;
+                    hDropSent = false;
+                }
+            }
+            if (!hStoring) rotationAutoCollect(cfg, cantTake, now, false, 0, true);
+            for (auto it = hDone.begin(); it != hDone.end();) {
+                if (now >= it->second) it = hDone.erase(it);
+                else ++it;
+            }
+
+            auto hWorldTarget = [&](const std::string& raw) -> std::string {
+                auto list = GeigerParseWorlds(raw);
+                return list.empty() ? std::string() : list[0];
+            };
+            auto hTravel = [&](const std::string& target, const char* tag) -> bool {
+                if (Trim(target).empty()) return false;
+                const std::string norm = rotMainName(target);
+                if (norm.empty()) return false;
+                if (inWorld && worldW > 0 && worldH > 0 && rotMainName(worldName) == norm) {
+                    if (hWarpSent) {
+                        hLog(std::string("arrived ") + worldName + " (" + tag + ")");
+                        hWarpSent = false;
+                        rotPendingWorld.clear();
+                        rotPendingId.clear();
+                        rotPendingSince = 0;
+                        hWarpTries = 0;
+                        hWarpRetryAt = 0;
+                    }
+                    return false;
+                }
+                if (now < hWarpRetryAt) return true;
+                if (!hWarpSent || rotPendingWorld.empty()) {
+                    rotPendingWorld.clear();
+                    rotPendingId.clear();
+                    rotPendingSince = 0;
+                    if (rotRequestWarpTo(target, "Ghost")) {
+                        hWarpSent = true;
+                        hWarpSince = now;
+                        hLog(std::string("warp ") + target + " (" + tag + ")");
+                    }
+                    return true;
+                }
+                if (now - hWarpSince > 8000) {
+                    hLog(std::string("warp timeout ") + target);
+                    rotPendingWorld.clear();
+                    rotPendingId.clear();
+                    rotPendingSince = 0;
+                    hWarpSent = false;
+                    ++hWarpTries;
+                    if (hWarpTries >= 3) {
+                        hWarpTries = 0;
+                        hWarpRetryAt = now + 2000;
+                    }
+                }
+                return true;
+            };
+            auto hDropTick = [&](std::uint64_t t) -> bool {
+                if (hDropItem == 0 && !hDropSent) {
+                    while (!hDropQueue.empty() && invCount(hDropQueue.front().first) <= 0) {
+                        hDropQueue.erase(hDropQueue.begin());
+                    }
+                    if (hDropQueue.empty()) return false;
+                    auto cur = hDropQueue.front();
+                    hDropQueue.erase(hDropQueue.begin());
+                    hDropItem = cur.first;
+                    hDropAll = cur.second < 0;
+                    const int have = invCount(hDropItem);
+                    hDropWant = hDropAll ? have : std::min(cur.second, have);
+                    hDropTries = 0;
+                    hDropSent = false;
+                    hDropNextAt = t + 100;
+                    if (hDropWant <= 0) {
+                        hDropItem = 0;
+                        return true;
+                    }
+                    return true;
+                }
+                if (t < hDropNextAt) return true;
+                if (!hDropSent) {
+                    bool busy = false;
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        busy = runtime.pendingDialog != BotPendingDialog::None;
+                    }
+                    if (busy) {
+                        hDropNextAt = t + 100;
+                        return true;
+                    }
+                    const int have = invCount(hDropItem);
+                    if (have <= 0) {
+                        hDropItem = 0;
+                        hDropNextAt = t + 100;
+                        return true;
+                    }
+                    if (hDropTries >= 3) {
+                        hLog("storage drop failed after 3 tries item=" + std::to_string(hDropItem));
+                        hDropItem = 0;
+                        hDropNextAt = t + 100;
+                        return true;
+                    }
+                    const int cnt = hDropAll ? have : std::min(hDropWant, have);
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        runtime.pendingDialog = BotPendingDialog::Drop;
+                        runtime.pendingItemId = static_cast<std::uint32_t>(hDropItem);
+                        runtime.pendingCount = static_cast<std::uint32_t>(cnt);
+                    }
+                    char body[160];
+                    std::snprintf(body, sizeof(body), "action|drop\n|itemID|%d\n", hDropItem);
+                    runtime.QueueText(2, body);
+                    hDropBefore = have;
+                    hDropSent = true;
+                    hDropSentAt = t;
+                    ++hDropTries;
+                    hDropNextAt = t + 100;
+                    hLog("storage drop item=" + std::to_string(hDropItem) + " count=" + std::to_string(cnt));
+                    return true;
+                }
+                if (t - hDropSentAt < 800) return true;
+                const int after = invCount(hDropItem);
+                if (after < hDropBefore) {
+                    hDropSent = false;
+                    hDropNextAt = t + 100;
+                    if (hDropAll && after > 0) {
+                        hDropQueue.insert(hDropQueue.begin(), {hDropItem, -1});
+                    } else {
+                        hLog("storage drop confirmed item=" + std::to_string(hDropItem));
+                    }
+                    hDropItem = 0;
+                    return true;
+                }
+                if (t - hDropSentAt > 1500) {
+                    {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                            runtime.pendingItemId == static_cast<std::uint32_t>(hDropItem)) {
+                            runtime.pendingDialog = BotPendingDialog::None;
+                        }
+                    }
+                    hDropSent = false;
+                    hDropNextAt = t + 100;
+                }
+                return true;
+            };
+
+            if (!hStoring && invCount(rewardId) > kGhostRewardLimit) {
+                const std::string storage = hWorldTarget(cfg.ghostStorageWorld);
+                if (storage.empty()) {
+                    if (now >= hStorageWarnAt) {
+                        hStorageWarnAt = now + 5000;
+                        hLog("reward >" + std::to_string(kGhostRewardLimit) + " but storage world empty");
+                    }
+                } else {
+                    hStoring = true;
+                    hDropQueue.clear();
+                    hDropItem = 0;
+                    hDropSent = false;
+                    hPhase = GhostPhase::Idle;
+                    hNpcId = 0;
+                    hRewardBefore = 0;
+                    hLog("reward >" + std::to_string(kGhostRewardLimit) + ", going storage");
+                }
+            }
+            if (hStoring) {
+                const std::string storage = hWorldTarget(cfg.ghostStorageWorld);
+                if (storage.empty()) {
+                    hStoring = false;
+                    hDropQueue.clear();
+                    hLog("storage world empty, resume ghost");
+                    return;
+                }
+                if (hTravel(storage, "storage")) return;
+                if (!inWorld || worldW <= 0 || worldH <= 0) return;
+                if (hDropQueue.empty() && hDropItem == 0 && !hDropSent) {
+                    if (invCount(rewardId) > 0) hDropQueue.push_back({rewardId, -1});
+                    if (invCount(trapId) > 0) hDropQueue.push_back({trapId, -1});
+                    if (invCount(kGhostTrapSeedItemId) > 0) hDropQueue.push_back({kGhostTrapSeedItemId, 1});
+                    if (hDropQueue.empty()) {
+                        hStoring = false;
+                        return;
+                    }
+                    hLog("storage dropping reward/trap/seed");
+                }
+                if (hDropTick(now)) return;
+                hStoring = false;
+                hLog("storage drop done");
+                return;
+            }
+            {
+                const std::string ghostTarget = hWorldTarget(cfg.ghostWorld);
+                if (!ghostTarget.empty() && hTravel(ghostTarget, "ghost")) return;
+            }
+            std::vector<BotNpcInfo> npcs;
+            {
+                std::lock_guard<std::mutex> lk(runtime.mu);
+                npcs = runtime.npcs;
+            }
+            const std::uint32_t nowMask = static_cast<std::uint32_t>(now & 0x7FFFFFFFULL);
+            auto hFresh = [&](const BotNpcInfo& n) -> bool {
+                if (n.lastUpdate == 0) return true;
+                return static_cast<std::uint32_t>(nowMask - static_cast<std::uint32_t>(n.lastUpdate)) <= 15000u;
+            };
+            std::string sig;
+            for (const auto& n : npcs) {
+                if (!sig.empty()) sig += ",";
+                sig += std::to_string(n.id) + ":" + std::to_string(n.type) + "@" +
+                       std::to_string(n.targetX / 32) + "," + std::to_string(n.targetY / 32);
+            }
+            if (sig != hNpcSig) {
+                hNpcSig = sig;
+                hLog("npcs " + std::to_string(npcs.size()) + " [" + sig + "]");
+            }
+            auto hFind = [&]() -> const BotNpcInfo* {
+                const BotNpcInfo* best = nullptr;
+                for (const auto& n : npcs) {
+                    if (n.id <= 0 || !hFresh(n)) continue;
+                    auto dit = hDone.find(n.id);
+                    if (dit != hDone.end() && now < dit->second) continue;
+                    if (n.type == kGhostNpcType) return &n;
+                    if (!best || n.id < best->id) best = &n;
+                }
+                return best;
+            };
+            auto hFindById = [&](int id) -> const BotNpcInfo* {
+                for (const auto& n : npcs) {
+                    if (n.id == id) return &n;
+                }
+                return nullptr;
+            };
+            auto hPunch = [&](int tx, int ty) {
+                GameUpdatePacket tp{};
+                tp.packetType = static_cast<std::uint8_t>(GamePacketType::TileChangeRequest);
+                tp.netId = 0xFFFFFFFFu;
+                tp.value = 18;
+                tp.vectorX = posPx;
+                tp.vectorY = posPy;
+                tp.intX = tx;
+                tp.intY = ty;
+                if (tx - localTileX < 0) tp.flags = 16u;
+                sendGame(tp);
+            };
+            auto hPlace = [&](int tx, int ty, int itemId) {
+                GameUpdatePacket tp{};
+                tp.packetType = static_cast<std::uint8_t>(GamePacketType::TileChangeRequest);
+                tp.netId = 0xFFFFFFFFu;
+                tp.value = static_cast<std::uint32_t>(itemId);
+                tp.vectorX = posPx;
+                tp.vectorY = posPy;
+                tp.intX = tx;
+                tp.intY = ty;
+                tp.flags = 0;
+                sendGame(tp);
+            };
+
+            if (hPhase == GhostPhase::Move) {
+                const int oc = hMovePoll();
+                if (oc == 0) return;
+                if (oc < 0) {
+                    hMoveClear();
+                    hLog("move to ghost failed");
+                    hDone[hNpcId] = now + 2000;
+                    hNpcId = 0;
+                    hPhase = GhostPhase::Idle;
+                    return;
+                }
+                hMoveClear();
+                hPhase = GhostPhase::MoveWait;
+                hNextAt = now + static_cast<std::uint64_t>(moveDelay);
+                return;
+            }
+            if (hPhase == GhostPhase::MoveWait) {
+                if (now < hNextAt) return;
+                hPhase = GhostPhase::PunchBefore;
+                hNextAt = now;
+                return;
+            }
+            if (hPhase == GhostPhase::PunchBefore) {
+                if (now < hNextAt) return;
+                const BotNpcInfo* npc = hFindById(hNpcId);
+                if (!npc || !hFresh(*npc)) {
+                    hLog("npc gone before trap");
+                    hDone[hNpcId] = now + 2000;
+                    hNpcId = 0;
+                    hPhase = GhostPhase::Idle;
+                    return;
+                }
+                const int curX = npc->currentX / 32;
+                const int curY = npc->currentY / 32;
+                const int tx = npc->targetX / 32;
+                const int ty = npc->targetY / 32;
+                hTargetX = tx;
+                hTargetY = ty;
+                const bool stillFar = (curX != localTileX) && (curY != localTileY);
+                if (!stillFar) {
+                    const int px = localTileX;
+                    const int py = localTileY + offsetY;
+                    if (px < 0 || py < 0 || px >= worldW || py >= worldH) {
+                        hLog("place out of bounds");
+                        hDone[hNpcId] = now + 2000;
+                        hNpcId = 0;
+                        hPhase = GhostPhase::Idle;
+                        return;
+                    }
+                    hPlace(px, py, trapId);
+                    hLog("place trap id=" + std::to_string(trapId) + " at (" +
+                         std::to_string(px) + "," + std::to_string(py) + ")");
+                    hPhase = GhostPhase::PlaceWait;
+                    hNextAt = now + static_cast<std::uint64_t>(placeDelay);
+                    return;
+                }
+                hPunch(tx, ty);
+                hLog("punch target (" + std::to_string(tx) + "," + std::to_string(ty) +
+                     ") before trap");
+                hNextAt = now + static_cast<std::uint64_t>(punchDelay);
+                return;
+            }
+            if (hPhase == GhostPhase::PlaceWait) {
+                if (now < hNextAt) return;
+                hRewardBefore = invCount(rewardId);
+                hPunchStartAt = now;
+                hPhase = GhostPhase::PunchAfter;
+                hNextAt = now;
+                return;
+            }
+            if (hPhase == GhostPhase::PunchAfter) {
+                const int rewardNow = invCount(rewardId);
+                if (rewardNow != hRewardBefore) {
+                    hLog("ghost captured, item " + std::to_string(rewardId) + " " +
+                         std::to_string(hRewardBefore) + " -> " + std::to_string(rewardNow));
+                    hDone[hNpcId] = now + 300000;
+                    hNpcId = 0;
+                    hPhase = GhostPhase::Idle;
+                    return;
+                }
+                if (now - hPunchStartAt > 60000) {
+                    hLog("ghost capture timeout");
+                    hDone[hNpcId] = now + 5000;
+                    hNpcId = 0;
+                    hPhase = GhostPhase::Idle;
+                    return;
+                }
+                if (now < hNextAt) return;
+                const BotNpcInfo* npc = hFindById(hNpcId);
+                if (npc) {
+                    hTargetX = npc->targetX / 32;
+                    hTargetY = npc->targetY / 32;
+                }
+                hPunch(hTargetX, hTargetY);
+                hNextAt = now + static_cast<std::uint64_t>(punchDelay);
+                return;
+            }
+
+            const BotNpcInfo* npc = hFind();
+            if (!npc) return;
+            const int tx = npc->targetX / 32;
+            const int ty = npc->targetY / 32;
+            if (tx < 0 || ty < 0 || tx >= worldW || ty >= worldH) return;
+            hNpcId = npc->id;
+            hTargetX = tx;
+            hTargetY = ty;
+            hLog("target npc id=" + std::to_string(npc->id) + " type=" +
+                 std::to_string(npc->type) + " cur=(" + std::to_string(npc->currentX / 32) +
+                 "," + std::to_string(npc->currentY / 32) + ") target=(" +
+                 std::to_string(tx) + "," + std::to_string(ty) + ")");
+            if (localTileX == tx && localTileY == ty) {
+                hPhase = GhostPhase::MoveWait;
+                hNextAt = now + static_cast<std::uint64_t>(moveDelay);
+                return;
+            }
+            int standX = -1, standY = -1;
+            if (!rotFindDestination(tx, ty, standX, standY)) {
+                hDone[hNpcId] = now + 2000;
+                hLog("ghost target unreachable");
+                hNpcId = 0;
+                return;
+            }
+            if (localTileX == standX && localTileY == standY) {
+                hPhase = GhostPhase::MoveWait;
+                hNextAt = now + static_cast<std::uint64_t>(moveDelay);
+                return;
+            }
+            const int r = hMoveStart(standX, standY);
+            if (r == 1) {
+                hPhase = GhostPhase::Move;
+                return;
+            }
+            hDone[hNpcId] = now + 2000;
+            hLog("ghost move failed");
+            hNpcId = 0;
+        };
+
         if (leg == 0) runtime.SetWorld("", false);
 
         while (!runtime.stopRequested.load()) {
@@ -3044,6 +4720,125 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         case IncomingPacket::Type::GameUpdate: {
                             const GameUpdatePacket& pkt = parsed->gameUpdate;
                             EmitLuaRaw(runtime, true, pkt);
+                            {
+                                int gx = 0, gy = 0, graw = 0;
+                                if (GeigerDecodeSignal(pkt, gx, gy, graw)) {
+                                    const std::uint64_t ts = nowMs();
+                                    int area = graw;
+                                    if (graw == 2) {
+                                        if (gGreenValid && gGreenX == gx && gGreenY == gy &&
+                                            ts >= gGreenAt && ts - gGreenAt <= 2500) {
+                                            if (gGreenCount < 10) ++gGreenCount;
+                                        } else {
+                                            gGreenX = gx;
+                                            gGreenY = gy;
+                                            gGreenCount = 1;
+                                        }
+                                        gGreenValid = true;
+                                        gGreenAt = ts;
+                                        if (gGreenCount >= 2) area = 4;
+                                    } else {
+                                        gGreenValid = false;
+                                    }
+                                    gSigValid = true;
+                                    gSigX = gx;
+                                    gSigY = gy;
+                                    gSigArea = area;
+                                    gSigTs = ts;
+                                }
+                            }
+                            if (pkt.packetType == static_cast<std::uint8_t>(GamePacketType::Npc)) {
+                                const int cmd = static_cast<int>(pkt.animationType);
+                                const int npcId = static_cast<int>(pkt.jumpCount);
+                                const int typeParam = static_cast<int>(pkt.objectType);
+                                if (npcPktLogs < 80) {
+                                    ++npcPktLogs;
+                                    std::string extra;
+                                    for (std::size_t i = 0; i < pkt.extraData.size() && i < 64; ++i) {
+                                        char hx[4];
+                                        std::snprintf(hx, sizeof(hx), "%02x", pkt.extraData[i]);
+                                        extra += hx;
+                                    }
+                                    runtime.Log("Ghost: npc pkt cmd=" + std::to_string(cmd) +
+                                                " id=" + std::to_string(npcId) +
+                                                " type=" + std::to_string(typeParam) +
+                                                " pos=(" + std::to_string(pkt.vectorX) + "," +
+                                                std::to_string(pkt.vectorY) + ") target=(" +
+                                                std::to_string(pkt.vectorX2) + "," +
+                                                std::to_string(pkt.vectorY2) + ") extra=" +
+                                                std::to_string(pkt.extraData.size()) +
+                                                " bytes=" + extra);
+                                }
+                                if (cmd <= 11) {
+                                    const int cx = std::max(0, static_cast<int>(std::floor(
+                                        std::isfinite(pkt.vectorX) ? pkt.vectorX : 0.0f)));
+                                    const int cy = std::max(0, static_cast<int>(std::floor(
+                                        std::isfinite(pkt.vectorY) ? pkt.vectorY : 0.0f)));
+                                    const int tx = std::max(0, static_cast<int>(std::floor(
+                                        std::isfinite(pkt.vectorX2) ? pkt.vectorX2 : 0.0f)));
+                                    const int ty = std::max(0, static_cast<int>(std::floor(
+                                        std::isfinite(pkt.vectorY2) ? pkt.vectorY2 : 0.0f)));
+                                    const bool hasTarget = tx != 0 || ty != 0;
+                                    std::lock_guard<std::mutex> lk(runtime.mu);
+                                    auto findNpc = [&](int id) -> BotNpcInfo* {
+                                        for (auto& n : runtime.npcs) {
+                                            if (n.id == id) return &n;
+                                        }
+                                        return nullptr;
+                                    };
+                                    auto eraseNpc = [&](int id) {
+                                        runtime.npcs.erase(std::remove_if(runtime.npcs.begin(), runtime.npcs.end(),
+                                            [id](const BotNpcInfo& n) { return n.id == id; }),
+                                            runtime.npcs.end());
+                                    };
+                                    const int nowSec = static_cast<int>(nowMs() & 0x7FFFFFFFULL);
+                                    if (cmd == 1 || cmd == 7) {
+                                        if (npcId != 0) eraseNpc(npcId);
+                                    } else if (cmd == 2) {
+                                        if (npcId != 0 || typeParam > 0) {
+                                            BotNpcInfo* found = findNpc(npcId);
+                                            if (!found) {
+                                                BotNpcInfo fresh;
+                                                fresh.id = npcId;
+                                                runtime.npcs.push_back(fresh);
+                                                found = &runtime.npcs.back();
+                                            }
+                                            found->type = typeParam;
+                                            found->lastUpdate = nowSec;
+                                            found->velocity = static_cast<int>(pkt.intY);
+                                            found->currentX = cx;
+                                            found->currentY = cy;
+                                            found->targetX = hasTarget ? tx : cx;
+                                            found->targetY = hasTarget ? ty : cy;
+                                        }
+                                    } else if (cmd == 3 || cmd == 6) {
+                                        BotNpcInfo* found = npcId > 0 ? findNpc(npcId) : nullptr;
+                                        if (!found && npcId > 0 && typeParam > 0) {
+                                            BotNpcInfo fresh;
+                                            fresh.id = npcId;
+                                            fresh.type = typeParam;
+                                            runtime.npcs.push_back(fresh);
+                                            found = &runtime.npcs.back();
+                                        }
+                                        if (found) {
+                                            if (typeParam > 0 && found->type == 0) found->type = typeParam;
+                                            found->currentX = cx;
+                                            found->currentY = cy;
+                                            if (hasTarget) {
+                                                found->targetX = tx;
+                                                found->targetY = ty;
+                                            } else {
+                                                found->targetX = cx;
+                                                found->targetY = cy;
+                                            }
+                                            found->lastUpdate = nowSec;
+                                        }
+                                    } else if (cmd == 4) {
+                                        if (npcId != 0) eraseNpc(npcId);
+                                        if (typeParam != 0 && typeParam != npcId) eraseNpc(typeParam);
+                                    }
+                                }
+                            }
                             if (dbgMaskNow() & 4) {
                                 char b[256];
                                 std::snprintf(b, sizeof(b), "[S] GP type=%u netId=%u target=%u intX=%d intY=%d fX=%.1f fY=%.1f val=%u len=%zu",
@@ -3076,13 +4871,21 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             }
                             if (pkt.packetType ==
                                 static_cast<std::uint8_t>(GamePacketType::SetCharacterState)) {
-                                hackType = pkt.value;
-                                buildLength = static_cast<std::uint8_t>(
-                                    pkt.jumpCount >= 126 ? pkt.jumpCount - 126 : 0);
-                                punchLength = static_cast<std::uint8_t>(
-                                    pkt.animationType >= 126 ? pkt.animationType - 126 : 0);
-                                gravity = pkt.vectorX2;
-                                velocity = pkt.vectorY2;
+                                bool antiGhost = false;
+                                {
+                                    std::lock_guard<std::mutex> lk(runtime.mu);
+                                    antiGhost = runtime.automation.antiGhost;
+                                }
+                                // Anti Ghost only ignores the slowed character state on ghost contact; NPCs stay visible.
+                                if (!(antiGhost && velocity < pkt.vectorY2 && gravity > pkt.vectorX2)) {
+                                    hackType = pkt.value;
+                                    buildLength = static_cast<std::uint8_t>(
+                                        pkt.jumpCount >= 126 ? pkt.jumpCount - 126 : 0);
+                                    punchLength = static_cast<std::uint8_t>(
+                                        pkt.animationType >= 126 ? pkt.animationType - 126 : 0);
+                                    gravity = pkt.vectorX2;
+                                    velocity = pkt.vectorY2;
+                                }
                             } else if (pkt.packetType ==
                                        static_cast<std::uint8_t>(GamePacketType::PingRequest)) {
                                 SendPingReply(client, peer, pkt, chainStart, inWorld, hackType,
@@ -3100,15 +4903,20 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     if (count32 <= 100000 &&
                                         static_cast<std::size_t>(9) + static_cast<std::size_t>(count32) * 4 == d.size()) {
                                         std::map<int, int> next;
+                                        std::unordered_set<int> nextActive;
                                         for (std::uint32_t i = 0; i < count32; ++i) {
                                             std::size_t off = 9 + (std::size_t)i * 4;
                                             std::uint16_t id = 0;
                                             std::memcpy(&id, d.data() + off, 2);
                                             int amount = d[off + 2];
-                                            if (id != 0) next[id] = amount;
+                                            if (id != 0) {
+                                                next[id] = amount;
+                                                if (d[off + 3] & 1) nextActive.insert(id);
+                                            }
                                         }
                                         parsedCount = static_cast<int>(next.size());
                                         inventoryCounts.swap(next);
+                                        inventoryActive.swap(nextActive);
                                         parsed = true;
                                     }
                                 }
@@ -3116,15 +4924,20 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     std::uint16_t itemCount = static_cast<std::uint16_t>(d[5] | (d[6] << 8));
                                     if (static_cast<std::size_t>(itemCount) <= (d.size() - 7) / 4) {
                                         std::map<int, int> next;
+                                        std::unordered_set<int> nextActive;
                                         for (std::uint16_t i = 0; i < itemCount; ++i) {
                                             std::size_t off = 7 + (std::size_t)i * 4;
                                             std::uint16_t id = 0;
                                             std::memcpy(&id, d.data() + off, 2);
                                             int amount = d[off + 2];
-                                            if (id != 0) next[id] = amount;
+                                            if (id != 0) {
+                                                next[id] = amount;
+                                                if (d[off + 3] & 1) nextActive.insert(id);
+                                            }
                                         }
                                         parsedCount = static_cast<int>(next.size());
                                         inventoryCounts.swap(next);
+                                        inventoryActive.swap(nextActive);
                                         parsed = true;
                                     }
                                 }
@@ -3147,8 +4960,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     int nextVal = cur;
                                     if (delta != 0) {
                                         nextVal = std::max(0, std::min(itemStackCap(itemId), cur + delta));
-                                        if (nextVal == 0) inventoryCounts.erase(itemId);
-                                        else inventoryCounts[itemId] = nextVal;
+                                        if (nextVal == 0) {
+                                            inventoryCounts.erase(itemId);
+                                            inventoryActive.erase(itemId);
+                                        } else {
+                                            inventoryCounts[itemId] = nextVal;
+                                        }
                                     }
                                     std::string dump;
                                     for (const auto& kv : inventoryCounts) {
@@ -3186,6 +5003,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         if (inWorld) runtime.SetWorld(worldName, true);
                                     }
                                     rotOnMapLoaded();
+                                    gMapPending = true;
                                     invSynced = false;
                                     rotPosFresh = false;
                                     pendingCollected.clear();
@@ -3202,6 +5020,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         runtime.tileExtras = tileExtras;
                                         runtime.players.clear();
                                     }
+                                    hMapPending = true;
                                     syncDrops();
                                     EmitLuaJoinWorld(runtime);
                                     runtime.Log("Map loaded: " + std::to_string(worldW) + "x" + std::to_string(worldH));
@@ -3671,6 +5490,17 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     std::string raw = vl->ArgString(1);
                                     std::string low = Lower(raw);
                                     dbgWrite(4, "[S] Console: " + OneLine(raw, 200));
+                                    if (raw.find("You are detecting radiation") != std::string::npos) {
+                                        gWorn = true;
+                                        gWearPending = false;
+                                    } else if (raw.find("Geiger Counter removed") != std::string::npos) {
+                                        gWorn = false;
+                                        gWearPending = false;
+                                    } else if (raw.find("Charging Geiger Counter") != std::string::npos &&
+                                               raw.find("mod added") != std::string::npos) {
+                                        gWorn = false;
+                                        gWearPending = false;
+                                    }
                                     bool accessRequest =
                                         low.find("wants to add you to a") != std::string::npos &&
                                         low.find("wrench yourself to accept") != std::string::npos;
@@ -3733,7 +5563,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     std::lock_guard<std::mutex> lk(runtime.mu);
                     const auto& au = runtime.automation;
                     rotOn = au.rotationEnabled && !au.bfIdEnabled &&
-                            !au.plantEnabled && !au.harvestEnabled;
+                            !au.plantEnabled && !au.harvestEnabled && !au.geigerEnabled &&
+                            !au.ghostEnabled;
                     rotWorld = au.rotationWorld;
                 }
                 std::string rotNorm;
@@ -4127,7 +5958,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
 
                 const bool rotationActive = (cfgCopy.rotationEnabled || cfgCopy.plantEnabled ||
-                                             cfgCopy.harvestEnabled) && !cfgCopy.bfIdEnabled;
+                                             cfgCopy.harvestEnabled) && !cfgCopy.bfIdEnabled &&
+                                            !cfgCopy.geigerEnabled && !cfgCopy.ghostEnabled;
                 if (!rotationActive) {
                     rotationAutoCollect(cfgCopy, cantTake, nowTick, false, 0);
                 }
@@ -4229,6 +6061,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
                 if (cfgCopy.rotationEnabled || cfgCopy.plantEnabled || cfgCopy.harvestEnabled)
                     rotationTick(cfgCopy, cantTake, nowTick);
+                geigerTick(cfgCopy, cantTake, nowTick);
+                ghostTick(cfgCopy, cantTake, nowTick);
                 if (cfgCopy.bfIdEnabled) {
                     bfActive = true;
                     bfIdTick(cfgCopy, nowTick);
@@ -4239,7 +6073,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         bfSetRuntime("", 0, 0, "");
                     }
                     if (cfgCopy.moveEnabled && !cfgCopy.rotationEnabled && !cfgCopy.plantEnabled &&
-                        !cfgCopy.harvestEnabled)
+                        !cfgCopy.harvestEnabled && !cfgCopy.geigerEnabled && !cfgCopy.ghostEnabled)
                         moveTick(cfgCopy, nowTick);
                 }
             }
@@ -6476,6 +8310,7 @@ bool* BotLuaAutomationFlag(BotRuntime* rt, const char* name)
     if (!_stricmp(name, "Auto Farm")) return &rt->automation.autoFarm;
     if (!_stricmp(name, "Auto Collect")) return &rt->automation.autoCollect;
     if (!_stricmp(name, "Anti Take Gems")) return &rt->automation.antiTakeGems;
+    if (!_stricmp(name, "Anti Ghost")) return &rt->automation.antiGhost;
     if (!_stricmp(name, "Fast Dice")) return &rt->automation.fastDice;
     if (!_stricmp(name, "Fishing")) return &rt->automation.fishing;
     if (!_stricmp(name, "Path Finder")) return &rt->automation.pathFinder;
@@ -6543,6 +8378,7 @@ int BotLuaEditToggle(lua_State* L)
     if (!_stricmp(module, "autocollect")) mapped = "Auto Collect";
     else if (!_stricmp(module, "autofarm")) mapped = "Auto Farm";
     else if (!_stricmp(module, "antitakegems")) mapped = "Anti Take Gems";
+    else if (!_stricmp(module, "antighost")) mapped = "Anti Ghost";
     if (mapped) {
         std::lock_guard<std::mutex> lk(rt->mu);
         bool* flag = BotLuaAutomationFlag(rt, mapped);

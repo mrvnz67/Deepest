@@ -13,7 +13,7 @@ import java.util.Locale;
 public class AutomationScreen implements TabScreen {
     private final MainActivity act;
     private static int moduleTab = 0;
-    private static final String[] MODULES = {"Rotation", "PNB", "Move", "BF ID", "Spam", "Plant", "Harvest"};
+    private static final String[] MODULES = {"Rotation", "PNB", "Move", "BF ID", "Spam", "Plant", "Harvest", "Geiger", "Ghost"};
     private TextView bfStatusView;
 
     private LinearLayout rootCol;
@@ -148,7 +148,9 @@ public class AutomationScreen implements TabScreen {
         else if (moduleTab == 3) buildBfId();
         else if (moduleTab == 4) buildSpam();
         else if (moduleTab == 5) buildPlant();
-        else buildHarvest();
+        else if (moduleTab == 6) buildHarvest();
+        else if (moduleTab == 7) buildGeiger();
+        else buildGhost();
     }
 
     private void buildRotation() {
@@ -551,6 +553,75 @@ public class AutomationScreen implements TabScreen {
         }), Ui.matchWidth());
         contentCard.addView(spaceY(8));
         contentCard.addView(Ui.hint(act, "Harvest: hanya panen tree ready. Jika block (Tree ID - 1) di BP >= 200, bot ke Storage World untuk drop Tree ID dan block, lalu kembali ke farm."), Ui.matchWidth());
+    }
+
+    private void buildGeiger() {
+        contentCard.addView(Ui.toggleRow(act, "Enable Geiger", draft.geigerEnabled, v -> {
+            draft.geigerEnabled = v;
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+
+        contentCard.addView(panelHeader("Worlds"));
+        EditText hunt = Ui.inputValue(act, "HUNT1, HUNT2:door", draft.geigerHuntWorlds);
+        Ui.bindText(hunt, s -> {
+            draft.geigerHuntWorlds = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Hunt Worlds", hunt, 104), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+        EditText depot = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerDepotWorlds);
+        Ui.bindText(depot, s -> {
+            draft.geigerDepotWorlds = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Storage Reward", depot, 104), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+        EditText pickup = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerPickupWorlds);
+        Ui.bindText(pickup, s -> {
+            draft.geigerPickupWorlds = s.trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Storage Geiger", pickup, 104), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(Ui.hint(act, "Geiger: cari counter di Storage Geiger jika belum punya, wear counter, warp ke Hunt World, cari prize dengan probe geiger, drop prize ke Storage Reward, lalu tunggu recharge. World boleh pakai WORLD:door atau WORLD|door, pisahkan dengan koma."), Ui.matchWidth());
+    }
+
+    private void buildGhost() {
+        contentCard.addView(Ui.toggleRow(act, "Enable Ghost", draft.ghostEnabled, v -> {
+            draft.ghostEnabled = v;
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+
+        contentCard.addView(panelHeader("Ghost Worlds"));
+        EditText ghost = Ui.inputValue(act, "GHOST", draft.ghostWorld);
+        Ui.bindText(ghost, s -> {
+            String v = s.trim();
+            int cut = v.length();
+            for (char del : new char[]{',', ';', '\n'}) {
+                int p = v.indexOf(del);
+                if (p >= 0 && p < cut) cut = p;
+            }
+            draft.ghostWorld = v.substring(0, cut).trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "World", ghost, 104), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
+        EditText storage = Ui.inputValue(act, "STORAGE", draft.ghostStorageWorld);
+        Ui.bindText(storage, s -> {
+            String v = s.trim();
+            int cut = v.length();
+            for (char del : new char[]{',', ';', '\n'}) {
+                int p = v.indexOf(del);
+                if (p >= 0 && p < cut) cut = p;
+            }
+            draft.ghostStorageWorld = v.substring(0, cut).trim();
+            push();
+        });
+        contentCard.addView(Ui.fieldRow(act, "Storage World", storage, 104), Ui.matchWidth());
+        contentCard.addView(spaceY(8));
+        contentCard.addView(Ui.hint(act, "Ghost: auto collect sesuai radius, cari NPC, punch sampai posisi NPC di tile bot, place trap di bawah, lalu punch sampai dapat reward. Jika reward lebih dari 20, bot ke Storage World untuk drop reward, trap, dan 1 seed trap jika ada."), Ui.matchWidth());
     }
 
     private void buildSpam() {

@@ -37,6 +37,7 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
         j += "\""; j += k; j += "\":\""; j += JsonEscapeStr(v); j += "\",";
     };
     B("autoFarm", a.autoFarm); B("autoCollect", a.autoCollect); B("antiTakeGems", a.antiTakeGems);
+    B("antiGhost", a.antiGhost);
     B("fastDice", a.fastDice); B("fishing", a.fishing); B("pathFinder", a.pathFinder);
     B("put", a.put); B("breakBlocks", a.breakBlocks); B("collect", a.collect);
     I("itemId", a.itemId); I("punchDelayMs", a.punchDelayMs); I("placeDelayMs", a.placeDelayMs);
@@ -83,6 +84,19 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     B("harvestEnabled", a.harvestEnabled); I("harvestTreeId", a.harvestTreeId);
     S("harvestWorld", a.harvestWorld); S("harvestStorageWorld", a.harvestStorageWorld);
     I("harvestDelayMs", a.harvestDelayMs);
+    B("geigerEnabled", a.geigerEnabled); S("geigerHuntWorlds", a.geigerHuntWorlds);
+    S("geigerDepotWorlds", a.geigerDepotWorlds); S("geigerPickupWorlds", a.geigerPickupWorlds);
+    I("geigerItemId", a.geigerItemId); B("geigerWear", a.geigerWear);
+    I("geigerRechargeMin", a.geigerRechargeMin); I("geigerSignalWaitMs", a.geigerSignalWaitMs);
+    I("geigerSettleMs", a.geigerSettleMs); I("geigerMaxSteps", a.geigerMaxSteps);
+    I("geigerPickupScanMs", a.geigerPickupScanMs); I("geigerPickupEmptyScans", a.geigerPickupEmptyScans);
+    I("geigerMinY", a.geigerMinY); I("geigerMaxY", a.geigerMaxY);
+    I("geigerWorldWidth", a.geigerWorldWidth); S("geigerDropIds", a.geigerDropIds);
+    B("ghostEnabled", a.ghostEnabled); I("ghostNpcType", a.ghostNpcType);
+    I("ghostTrapItemId", a.ghostTrapItemId); I("ghostRewardItemId", a.ghostRewardItemId);
+    I("ghostPlaceOffsetY", a.ghostPlaceOffsetY); I("ghostMoveDelayMs", a.ghostMoveDelayMs);
+    I("ghostPunchDelayMs", a.ghostPunchDelayMs); I("ghostPlaceDelayMs", a.ghostPlaceDelayMs);
+    S("ghostWorld", a.ghostWorld); S("ghostStorageWorld", a.ghostStorageWorld);
     if (!j.empty() && j.back() == ',') j.pop_back();
     j += "}";
     return j;
@@ -94,6 +108,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.autoFarm = JsonBool(m, "autoFarm", a.autoFarm);
     a.autoCollect = JsonBool(m, "autoCollect", a.autoCollect);
     a.antiTakeGems = JsonBool(m, "antiTakeGems", a.antiTakeGems);
+    a.antiGhost = JsonBool(m, "antiGhost", a.antiGhost);
     a.fastDice = JsonBool(m, "fastDice", a.fastDice);
     a.fishing = JsonBool(m, "fishing", a.fishing);
     a.pathFinder = JsonBool(m, "pathFinder", a.pathFinder);
@@ -185,6 +200,32 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.harvestWorld = JsonStr(m, "harvestWorld", a.harvestWorld);
     a.harvestStorageWorld = JsonStr(m, "harvestStorageWorld", a.harvestStorageWorld);
     a.harvestDelayMs = JsonInt(m, "harvestDelayMs", a.harvestDelayMs);
+    a.geigerEnabled = JsonBool(m, "geigerEnabled", a.geigerEnabled);
+    a.geigerHuntWorlds = JsonStr(m, "geigerHuntWorlds", a.geigerHuntWorlds);
+    a.geigerDepotWorlds = JsonStr(m, "geigerDepotWorlds", a.geigerDepotWorlds);
+    a.geigerPickupWorlds = JsonStr(m, "geigerPickupWorlds", a.geigerPickupWorlds);
+    a.geigerItemId = JsonInt(m, "geigerItemId", a.geigerItemId);
+    a.geigerWear = JsonBool(m, "geigerWear", a.geigerWear);
+    a.geigerRechargeMin = JsonInt(m, "geigerRechargeMin", a.geigerRechargeMin);
+    a.geigerSignalWaitMs = JsonInt(m, "geigerSignalWaitMs", a.geigerSignalWaitMs);
+    a.geigerSettleMs = JsonInt(m, "geigerSettleMs", a.geigerSettleMs);
+    a.geigerMaxSteps = JsonInt(m, "geigerMaxSteps", a.geigerMaxSteps);
+    a.geigerPickupScanMs = JsonInt(m, "geigerPickupScanMs", a.geigerPickupScanMs);
+    a.geigerPickupEmptyScans = JsonInt(m, "geigerPickupEmptyScans", a.geigerPickupEmptyScans);
+    a.geigerMinY = JsonInt(m, "geigerMinY", a.geigerMinY);
+    a.geigerMaxY = JsonInt(m, "geigerMaxY", a.geigerMaxY);
+    a.geigerWorldWidth = JsonInt(m, "geigerWorldWidth", a.geigerWorldWidth);
+    a.geigerDropIds = JsonStr(m, "geigerDropIds", a.geigerDropIds);
+    a.ghostEnabled = JsonBool(m, "ghostEnabled", a.ghostEnabled);
+    a.ghostNpcType = JsonInt(m, "ghostNpcType", a.ghostNpcType);
+    a.ghostTrapItemId = JsonInt(m, "ghostTrapItemId", a.ghostTrapItemId);
+    a.ghostRewardItemId = JsonInt(m, "ghostRewardItemId", a.ghostRewardItemId);
+    a.ghostPlaceOffsetY = JsonInt(m, "ghostPlaceOffsetY", a.ghostPlaceOffsetY);
+    a.ghostMoveDelayMs = JsonInt(m, "ghostMoveDelayMs", a.ghostMoveDelayMs);
+    a.ghostPunchDelayMs = JsonInt(m, "ghostPunchDelayMs", a.ghostPunchDelayMs);
+    a.ghostPlaceDelayMs = JsonInt(m, "ghostPlaceDelayMs", a.ghostPlaceDelayMs);
+    a.ghostWorld = JsonStr(m, "ghostWorld", a.ghostWorld);
+    a.ghostStorageWorld = JsonStr(m, "ghostStorageWorld", a.ghostStorageWorld);
     return a;
 }
 
@@ -235,6 +276,7 @@ std::string BuildSnapshot() {
         std::string bfStatus, bfLastFound;
         std::vector<uint16_t> tiles;
         std::vector<std::pair<int, int>> inv;
+        std::unordered_set<int> active;
         std::vector<BotDropInfo> drops;
         std::string debugText;
         if (bot.runtime) {
@@ -267,6 +309,7 @@ std::string BuildSnapshot() {
             bfLastFound = bot.runtime->bfLastFound;
             tiles = bot.runtime->tiles;
             inv.assign(bot.runtime->inventory.begin(), bot.runtime->inventory.end());
+            active = bot.runtime->inventoryActive;
             drops = bot.runtime->drops;
         }
         j += "{";
@@ -321,8 +364,12 @@ std::string BuildSnapshot() {
             if (k) j += ",";
             std::string name;
             di::ItemDbName(inv[k].first, &name);
+            di::ItemInfoFull info{};
+            const bool clothes = di::ItemDbInfo(static_cast<uint32_t>(inv[k].first), &info) && info.Type == 20;
             j += "{\"id\":" + std::to_string(inv[k].first) + ",\"count\":" + std::to_string(inv[k].second) +
-                 ",\"name\":\"" + JsonEscapeStr(name) + "\"}";
+                 ",\"name\":\"" + JsonEscapeStr(name) + "\",\"clothes\":" +
+                 (clothes ? "true" : "false") + ",\"worn\":" +
+                 (active.count(inv[k].first) ? "true" : "false") + "}";
         }
         j += "],";
         j += "\"drops\":[";
@@ -569,6 +616,53 @@ Java_com_deepest_app_NativeBridge_dropItem(JNIEnv*, jclass, jint index, jint ite
 extern "C" JNIEXPORT void JNICALL
 Java_com_deepest_app_NativeBridge_trashItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
     QueueItemDialog(index, itemId, count, true);
+}
+
+namespace {
+void QueueWear(jint index, jint itemId, bool wear) {
+    auto& bots = MultiBotManager::Get().GetBots();
+    if (index < 0 || (size_t)index >= bots.size()) return;
+    auto& rt = bots[(size_t)index].runtime;
+    if (!rt || itemId <= 0) return;
+    GameUpdatePacket pkt{};
+    pkt.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateRequest);
+    pkt.netId = 0xFFFFFFFFu;
+    pkt.value = static_cast<std::uint32_t>(itemId);
+    rt->QueueRaw(MakeGamePacket(pkt));
+    {
+        std::lock_guard<std::mutex> lk(rt->mu);
+        if (wear) {
+            di::ItemInfoFull info{};
+            if (di::ItemDbInfo(static_cast<uint32_t>(itemId), &info) &&
+                info.Type == 20 && info.ClothingType > 0) {
+                for (auto it = rt->inventoryActive.begin(); it != rt->inventoryActive.end();) {
+                    di::ItemInfoFull other{};
+                    if (*it != itemId &&
+                        di::ItemDbInfo(static_cast<uint32_t>(*it), &other) &&
+                        other.Type == 20 && other.ClothingType == info.ClothingType) {
+                        it = rt->inventoryActive.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+            rt->inventoryActive.insert(itemId);
+        } else {
+            rt->inventoryActive.erase(itemId);
+        }
+    }
+    rt->Log(std::string(wear ? "Wear " : "Un-wear ") + std::to_string((int)itemId));
+}
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_wearItem(JNIEnv*, jclass, jint index, jint itemId) {
+    QueueWear(index, itemId, true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_unwearItem(JNIEnv*, jclass, jint index, jint itemId) {
+    QueueWear(index, itemId, false);
 }
 
 extern "C" JNIEXPORT void JNICALL
