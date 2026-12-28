@@ -1169,6 +1169,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t extDropSentAt = 0;
         int extDropItem = 0;
         int extDropTries = 0;
+        int extDropGuardSteps = 0;
         bool extDropSent = false;
         std::uint64_t extRestockAt = 0;
         bool extSeedTaken = false;
@@ -1268,6 +1269,27 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int mvSteps = 0;
         std::uint64_t mvNextMs = 0;
         std::deque<std::pair<int, int>> mvRoute;
+        std::uint64_t dropBlockedAt = 0;
+        enum class MvPhase { Init, Warp, Sync, Collect, Drop, Done };
+        MvPhase mvPhase = MvPhase::Init;
+        MvPhase mvAfterSync = MvPhase::Collect;
+        std::string mvCfgKey;
+        std::string mvWarpTarget;
+        std::string mvWarpNorm;
+        std::uint64_t mvPhaseAt = 0;
+        std::uint64_t mvNextAt = 0;
+        std::uint64_t mvLastLog = 0;
+        std::uint64_t mvNoDropSince = 0;
+        std::uint64_t mvDropSentAt = 0;
+        int mvDropTries = 0;
+        int mvGuardSteps = 0;
+        int mvWarpTries = 0;
+        bool mvDropSent = false;
+        int mvGoalX = -1;
+        int mvGoalY = -1;
+        std::unordered_map<std::uint32_t, std::uint64_t> mvSkipDrop;
+        std::uint32_t mvCollectNetId = 0;
+        std::uint64_t mvCollectSince = 0;
         struct PendingPlace {
             int x = 0;
             int y = 0;
@@ -1556,6 +1578,24 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             EmitLuaRaw(runtime, false, st);
             storeRuntimePos();
         };
+        auto rotGuardStep = [&](bool horizontal) -> bool {
+            if (!hasPos || worldW <= 0 || worldH <= 0 || tiles.empty()) return false;
+            int dx = horizontal ? 1 : 0;
+            int dy = horizontal ? 0 : 1;
+            auto walkable = [&](int x, int y) -> bool {
+                return x >= 0 && y >= 0 && x < worldW && y < worldH &&
+                       !IsSolidItemId(getLocalTileId(x, y));
+            };
+            int nx = localTileX + dx;
+            int ny = localTileY + dy;
+            if (!walkable(nx, ny)) {
+                nx = localTileX - dx;
+                ny = localTileY - dy;
+                if (!walkable(nx, ny)) return false;
+            }
+            rotSendStateStep(nx, ny, nx < localTileX);
+            return true;
+        };
         // Ported from Deepinternal game.cpp: FindTilePath (BFS). Returns the full path
         // from the first step to the goal tile; the goal is allowed even when solid.
         auto rotFindTilePath = [&](int tx, int ty, std::vector<int>& pathOut) -> bool {
@@ -1752,7 +1792,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         };
         auto rotationAutoCollect = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
                                        std::uint64_t now, bool force, int onlyItem, bool ghost = false) -> bool {
-            if ((!force && !ghost && !cfg.autoCollect) || !hasPos || drops.empty()) return false;
+            if ((!force && !ghost && !cfg.autoCollect && !(cfg.harvestEnabled && cfg.harvestOnly)) ||
+                !hasPos || drops.empty()) return false;
             int delay = std::clamp(cfg.collectDelayMs, 50, 1000);
             if (now - lastCollectMs < static_cast<std::uint64_t>(delay)) return false;
             lastCollectMs = now;
@@ -2006,7 +2047,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (extMode != ExtMode::None) {
                 const bool extPlantCfg = extMode == ExtMode::Plant;
                 const std::string curFarm = extPlantCfg ? cfg.plantWorld : cfg.harvestWorld;
-                const std::string curStorage = extPlantCfg ? cfg.plantStorageWorld : cfg.harvestStorageWorld;
+                const std::string curStorage = extPlantCfg ? cfg.plantStorageWorld
+                                                           : (cfg.harvestOnly ? std::string() : cfg.harvestStorageWorld);
                 const int curSeed = std::clamp(extPlantCfg ? cfg.plantSeedId : cfg.harvestTreeId, 1, 50000);
                 if (extCfgSeed < 0) {
                     extCfgFarm = curFarm;
@@ -2192,7 +2234,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 const std::uint64_t extHarvestDelay = rotDelay(cfg.harvestDelayMs);
                 const std::uint64_t extStorageDelay = rotDelay(cfg.plantStorageDelayMs);
                 const std::string farmTarget = isPlant ? cfg.plantWorld : cfg.harvestWorld;
-                const std::string storageTarget = isPlant ? cfg.plantStorageWorld : cfg.harvestStorageWorld;
+                const std::string storageTarget = isPlant ? cfg.plantStorageWorld
+                                                         : (cfg.harvestOnly ? std::string() : cfg.harvestStorageWorld);
                 auto extLog = [&](const std::string& msg) { runtime.Log(std::string(tag) + ": " + msg); };
                 auto extTargetNorm = [&](const std::string& target) -> std::string {
                     std::string world, id;
@@ -2578,7 +2621,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             return;
                         }
                         int blocks = invCount(extBlock);
-                        if (blocks >= 200) {
+                        if (!cfg.harvestOnly && blocks >= 200) {
                             if (Trim(storageTarget).empty()) {
                                 if (now - extLastLog >= 3000) {
                                     extLastLog = now;
@@ -2735,12 +2778,14 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             if (invCount(extSeed) > 0) {
                                 extDropItem = extSeed;
                                 extDropTries = 0;
+                                extDropGuardSteps = 0;
                                 extNextAt = now + 100;
                                 return;
                             }
                             if (invCount(extBlock) > 0) {
                                 extDropItem = extBlock;
                                 extDropTries = 0;
+                                extDropGuardSteps = 0;
                                 extNextAt = now + 100;
                                 return;
                             }
@@ -2753,6 +2798,29 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             return;
                         }
                         if (now < extNextAt) return;
+                        if (extDropSent && dropBlockedAt > extDropSentAt) {
+                            dropBlockedAt = 0;
+                            {
+                                std::lock_guard<std::mutex> lk(runtime.mu);
+                                if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                                    runtime.pendingItemId == static_cast<std::uint32_t>(extDropItem)) {
+                                    runtime.pendingDialog = BotPendingDialog::None;
+                                }
+                            }
+                            if (extDropGuardSteps < 8 && rotGuardStep(cfg.moveDropHorizontal)) {
+                                ++extDropGuardSteps;
+                                extDropSent = false;
+                                extDropTries = 0;
+                                extLog("drop blocked -> step #" + std::to_string(extDropGuardSteps));
+                                extNextAt = now + 250;
+                                return;
+                            }
+                            extLog("drop blocked, cannot step");
+                            extDropSent = false;
+                            extDropTries = 3;
+                            extNextAt = now + 400;
+                            return;
+                        }
                         if (!extDropSent) {
                             if (dialogBusy()) {
                                 if (now - extLastLog >= 3000) {
@@ -5210,8 +5278,15 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     }
                                 } else if (fn == "OnRequestWorldSelectMenu") {
                                     worldMenuSeen = true;
-                                    if (leg > 0 && peer && !inWorld &&
-                                        !runtime.warpPending.load() && !runtime.manualWarp.load()) {
+                                    if (inWorld) {
+                                        inWorld = false;
+                                        worldName.clear();
+                                        joinRequested = false;
+                                        runtime.SetWorld("", false);
+                                        runtime.SetStatus("Not in world");
+                                        runtime.Log("Left world (world select menu)");
+                                    } else if (leg > 0 && peer &&
+                                               !runtime.warpPending.load() && !runtime.manualWarp.load()) {
                                         auto now = Clock::now();
                                         if (!joinRequested ||
                                             now - lastJoin > std::chrono::milliseconds(1500)) {
@@ -5486,6 +5561,21 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         runtime.pendingDialog = BotPendingDialog::None;
                                     }
                                     if (!reply.empty()) runtime.QueueText(2, reply);
+                                } else if (fn == "OnTextOverlay") {
+                                    std::string raw = vl->ArgString(1);
+                                    std::string low = Lower(raw);
+                                    if (low.find("can't drop that here") != std::string::npos ||
+                                        low.find("cant drop that here") != std::string::npos ||
+                                        low.find("face somewhere with open space") != std::string::npos) {
+                                        dropBlockedAt = nowMs();
+                                        {
+                                            std::lock_guard<std::mutex> lk(runtime.mu);
+                                            if (runtime.pendingDialog == BotPendingDialog::Drop) {
+                                                runtime.pendingDialog = BotPendingDialog::None;
+                                            }
+                                        }
+                                        runtime.Log("Drop blocked: no open space, stepping");
+                                    }
                                 } else if (fn == "OnConsoleMessage") {
                                     std::string raw = vl->ArgString(1);
                                     std::string low = Lower(raw);
@@ -5744,52 +5834,519 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     playtimeWrenchNextMs = nowTick + 3000;
                 }
 
-                auto moveTick = [&](const BotAutomationConfig& cfg, std::uint64_t now) {
-                    if (!cfg.moveEnabled) {
+                auto moveTick = [&](const BotAutomationConfig& cfg, const std::vector<int>& cantTake,
+                                    std::uint64_t now) {
+                    auto clearWalk = [&]() {
                         mvMoving = false;
                         mvRoute.clear();
-                        return;
-                    }
-                    if (!hasPos || worldW <= 0 || worldH <= 0 || tiles.empty()) return;
-                    int gx = std::clamp(cfg.moveTargetX, 0, worldW - 1);
-                    int gy = std::clamp(cfg.moveTargetY, 0, worldH - 1);
-                    if (localTileX == gx && localTileY == gy) {
-                        if (mvMoving) {
-                            mvMoving = false;
-                            mvRoute.clear();
-                            runtime.Log("Move: reached (" + std::to_string(gx) + "," + std::to_string(gy) + ")");
+                        mvSteps = 0;
+                        mvGoalX = mvGoalY = -1;
+                        mvNextMs = 0;
+                    };
+                    if (!cfg.moveEnabled) {
+                        clearWalk();
+                        if (!mvCfgKey.empty()) {
+                            mvCfgKey.clear();
+                            mvPhase = MvPhase::Init;
+                            mvDropSent = false;
+                            mvDropTries = 0;
+                            mvGuardSteps = 0;
+                            mvWarpTries = 0;
+                            mvSkipDrop.clear();
+                            mvCollectNetId = 0;
+                            mvCollectSince = 0;
+                            dropBlockedAt = 0;
+                            rotPendingWorld.clear();
+                            rotPendingId.clear();
                         }
                         return;
                     }
-                    if (now < mvNextMs) return;
-                    if (!mvMoving) {
-                        std::vector<std::pair<int, int>> route;
-                        if (!rotFindRoute(gx, gy, route) || route.empty()) {
-                            runtime.Log("Move: no path to (" + std::to_string(gx) + "," + std::to_string(gy) +
-                                        ") from (" + std::to_string(localTileX) + "," + std::to_string(localTileY) + ")");
-                            mvNextMs = now + 1500;
+                    const std::string inWorldCfg = Trim(cfg.moveInputWorld);
+                    const std::string outWorldCfg = Trim(cfg.moveOutputWorld);
+                    const bool transfer = cfg.moveItemId > 0 && !inWorldCfg.empty() && !outWorldCfg.empty();
+                    if (!transfer) {
+                        if (mvCfgKey != "incomplete") {
+                            mvCfgKey = "incomplete";
+                            mvPhase = MvPhase::Init;
+                            mvDropSent = false;
+                            mvDropTries = 0;
+                            mvGuardSteps = 0;
+                            mvWarpTries = 0;
+                            mvSkipDrop.clear();
+                            mvCollectNetId = 0;
+                            mvCollectSince = 0;
+                            dropBlockedAt = 0;
+                            rotPendingWorld.clear();
+                            rotPendingId.clear();
+                            clearWalk();
+                        }
+                        if (now - mvLastLog >= 3000) {
+                            mvLastLog = now;
+                            runtime.Log("Move: set Item ID + input/output world");
+                        }
+                        return;
+                    }
+
+                    const std::string key = std::to_string(cfg.moveItemId) + "|" + inWorldCfg + "|" + outWorldCfg;
+                    auto mvLog = [&](const std::string& msg) { runtime.Log("Move: " + msg); };
+                    auto mvInTarget = [&](const std::string& target, bool requireMap) -> bool {
+                        std::string world, id;
+                        rotSplitWorld(target, world, id);
+                        std::string norm = NormalizeWorldName(world);
+                        if (norm.empty() || !inWorld || rotMainName(worldName) != norm) return false;
+                        return !requireMap || (worldW > 0 && worldH > 0 && !tiles.empty());
+                    };
+                    auto mvBeginWarp = [&](const std::string& target, MvPhase after,
+                                           const std::string& why) {
+                        std::string world, id;
+                        rotSplitWorld(target, world, id);
+                        mvWarpTarget = target;
+                        mvWarpNorm = NormalizeWorldName(world);
+                        mvAfterSync = after;
+                        mvWarpTries = 0;
+                        mvDropSent = false;
+                        mvDropTries = 0;
+                        mvGuardSteps = 0;
+                        mvNoDropSince = 0;
+                        mvCollectNetId = 0;
+                        mvCollectSince = 0;
+                        mvPhaseAt = now;
+                        mvNextAt = 0;
+                        clearWalk();
+                        rotPendingWorld.clear();
+                        rotPendingId.clear();
+                        rotPendingSince = 0;
+                        rotWarpTries = 0;
+                        mvPhase = MvPhase::Warp;
+                        mvLog("WARP -> " + why);
+                    };
+                    if (mvCfgKey != key) {
+                        mvCfgKey = key;
+                        mvPhase = MvPhase::Init;
+                        mvDropSent = false;
+                        mvDropTries = 0;
+                        mvGuardSteps = 0;
+                        mvWarpTries = 0;
+                        mvNoDropSince = 0;
+                        mvSkipDrop.clear();
+                        mvCollectNetId = 0;
+                        mvCollectSince = 0;
+                        dropBlockedAt = 0;
+                        rotPendingWorld.clear();
+                        rotPendingId.clear();
+                        clearWalk();
+                        mvLog("transfer enabled item=" + std::to_string(cfg.moveItemId) +
+                              " input=" + inWorldCfg + " output=" + outWorldCfg);
+                    }
+                    const int itemId = cfg.moveItemId;
+                    auto dialogBusy = [&]() -> bool {
+                        std::lock_guard<std::mutex> lk(runtime.mu);
+                        return runtime.pendingDialog != BotPendingDialog::None;
+                    };
+                    switch (mvPhase) {
+                        case MvPhase::Init: {
+                            mvBeginWarp(inWorldCfg, MvPhase::Collect, "initialize -> input");
                             return;
                         }
-                        mvRoute.assign(route.begin(), route.end());
-                        mvMoving = true;
-                        mvSteps = 0;
+                        case MvPhase::Warp: {
+                            if (now < mvNextAt) return;
+                            if (mvInTarget(mvWarpTarget, false)) {
+                                if (!mvInTarget(mvWarpTarget, true) || !hasPos) {
+                                    if (now - mvLastLog >= 3000) {
+                                        mvLastLog = now;
+                                        mvLog("warp waiting for map/spawn in " + worldName);
+                                    }
+                                    mvNextAt = now + 200;
+                                    return;
+                                }
+                                rotPendingWorld.clear();
+                                rotPendingId.clear();
+                                rotPendingSince = 0;
+                                rotWarpTries = 0;
+                                mvDropSent = false;
+                                mvNextAt = 0;
+                                mvPhase = MvPhase::Sync;
+                                mvPhaseAt = now;
+                                mvLog("warp arrived in " + worldName);
+                                return;
+                            }
+                            if (!rotPendingWorld.empty()) {
+                                if (now - rotPendingSince <= 8000) return;
+                                mvLog("warp timeout target=" + rotPendingWorld + " now=" + worldName);
+                                rotPendingWorld.clear();
+                                rotPendingId.clear();
+                                rotPendingSince = 0;
+                                ++mvWarpTries;
+                                if (mvWarpTries >= 3) {
+                                    mvWarpTries = 0;
+                                    mvNextAt = now + 2000;
+                                    mvLog("warp retry limit reached, waiting 2s");
+                                    return;
+                                }
+                            }
+                            if (!inWorld && !mvWarpNorm.empty() &&
+                                rotMainName(worldName) == mvWarpNorm) {
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("warp waiting for local spawn in " + worldName);
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            if (rotRequestWarpTo(mvWarpTarget, "Move")) {
+                                mvNextAt = now + 150;
+                                return;
+                            }
+                            if (now - mvLastLog >= 3000) {
+                                mvLastLog = now;
+                                mvLog("warp waiting (world missing/invalid)");
+                            }
+                            mvNextAt = now + 500;
+                            return;
+                        }
+                        case MvPhase::Sync: {
+                            if (now < mvNextAt) return;
+                            if (!mvInTarget(mvWarpTarget, false)) {
+                                mvPhase = MvPhase::Warp;
+                                mvPhaseAt = now;
+                                mvNextAt = 0;
+                                return;
+                            }
+                            if (worldW <= 0 || worldH <= 0 || tiles.empty() || !hasPos ||
+                                selfNetId == 0) {
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("SYNC waiting for map/spawn");
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            if (now - mvPhaseAt < 1200) {
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (!invSynced && now - mvPhaseAt < 2000) {
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("SYNC waiting for inventory");
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            mvDropSent = false;
+                            mvDropTries = 0;
+                            mvGuardSteps = 0;
+                            mvNoDropSince = 0;
+                            mvNextAt = 0;
+                            clearWalk();
+                            mvPhase = mvAfterSync;
+                            mvPhaseAt = now;
+                            mvLog(std::string("SYNC done -> ") +
+                                  (mvAfterSync == MvPhase::Drop ? "DROP" : "COLLECT") +
+                                  " in " + worldName);
+                            return;
+                        }
+                        case MvPhase::Collect: {
+                            if (now < mvNextAt) return;
+                            if (!mvInTarget(inWorldCfg, false)) {
+                                mvBeginWarp(inWorldCfg, MvPhase::Collect, "not in input");
+                                return;
+                            }
+                            if (worldW <= 0 || worldH <= 0 || tiles.empty() || !hasPos) {
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("COLLECT waiting for map/spawn");
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            int cap = itemStackCap(itemId);
+                            int have = invCount(itemId);
+                            if (have >= cap) {
+                                mvBeginWarp(outWorldCfg, MvPhase::Drop,
+                                            "inventory full (" + std::to_string(have) + "/" +
+                                                std::to_string(cap) + ") -> output");
+                                return;
+                            }
+                            const BotDrop* target = nullptr;
+                            float best = 1e30f;
+                            int bestY = 0x3fffffff;
+                            int bestX = 0x3fffffff;
+                            bool anyInRange = false;
+                            for (const auto& d : drops) {
+                                if (!d.hasPos || d.itemId != itemId) continue;
+                                if (pendingCollected.count(d.netId)) continue;
+                                if (d.seenAt != 0 && now < d.seenAt + 250) continue;
+                                auto sk = mvSkipDrop.find(d.netId);
+                                if (sk != mvSkipDrop.end() && sk->second > now) continue;
+                                float ddx = std::fabs(posPx - d.px);
+                                float ddy = std::fabs(posPy - d.py);
+                                float dist = std::max(ddx, ddy) / 32.0f;
+                                if (dist <= 5.0f) anyInRange = true;
+                                int dtx = static_cast<int>(d.px / 32.0f);
+                                int dty = static_cast<int>(d.py / 32.0f);
+                                if (!target || dty < bestY || (dty == bestY && dtx < bestX)) {
+                                    bestY = dty;
+                                    bestX = dtx;
+                                    best = dist;
+                                    target = &d;
+                                }
+                            }
+                            if (!target) {
+                                bool pendingTarget = false;
+                                for (const auto& pc : pendingCollected) {
+                                    if (pc.second.itemId == itemId && pc.second.deadline > now) {
+                                        pendingTarget = true;
+                                        break;
+                                    }
+                                }
+                                if (pendingTarget) {
+                                    mvNoDropSince = 0;
+                                    mvNextAt = now + 100;
+                                    return;
+                                }
+                                if (mvNoDropSince == 0) mvNoDropSince = now;
+                                if (now - mvNoDropSince >= 800) {
+                                    if (have > 0) {
+                                        mvBeginWarp(outWorldCfg, MvPhase::Drop,
+                                                    "source empty, carrying " + std::to_string(have) +
+                                                        " -> output");
+                                        return;
+                                    }
+                                    mvLog("source empty, waiting for new drops");
+                                    mvPhase = MvPhase::Done;
+                                    mvPhaseAt = now;
+                                    mvNextAt = now + 2000;
+                                    clearWalk();
+                                    return;
+                                }
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("waiting for item drops");
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            mvNoDropSince = 0;
+                            if (anyInRange || best <= 5.0f) {
+                                clearWalk();
+                                if (best <= 5.0f && target) {
+                                    if (mvCollectNetId != target->netId) {
+                                        mvCollectNetId = target->netId;
+                                        mvCollectSince = now;
+                                    } else if (now - mvCollectSince > 6000) {
+                                        mvSkipDrop[target->netId] = now + 5000;
+                                        mvLog("collect timeout, skip drop at (" +
+                                              std::to_string(bestX) + "," + std::to_string(bestY) + ")");
+                                        mvCollectNetId = 0;
+                                        mvCollectSince = 0;
+                                        mvNextAt = now + 100;
+                                        return;
+                                    }
+                                } else {
+                                    mvCollectNetId = 0;
+                                    mvCollectSince = 0;
+                                }
+                                if (rotationAutoCollect(cfg, cantTake, now, true, itemId)) {
+                                    mvNextAt = now + 100;
+                                    return;
+                                }
+                                if (now - mvLastLog >= 2000) {
+                                    mvLastLog = now;
+                                    mvLog("waiting to collect drops");
+                                }
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (mvMoving && now < mvNextMs) return;
+                            int tx = static_cast<int>(target->px / 32.0f);
+                            int ty = static_cast<int>(target->py / 32.0f);
+                            if (localTileX == tx && localTileY == ty) {
+                                clearWalk();
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (!mvMoving || mvGoalX != tx || mvGoalY != ty) {
+                                std::vector<std::pair<int, int>> route;
+                                if (!rotFindRoute(tx, ty, route)) {
+                                    clearWalk();
+                                    mvSkipDrop[target->netId] = now + 5000;
+                                    if (now - mvLastLog >= 2000) {
+                                        mvLastLog = now;
+                                        mvLog("no route to drop at (" + std::to_string(tx) + "," +
+                                              std::to_string(ty) + ")");
+                                    }
+                                    mvNextAt = now + 200;
+                                    return;
+                                }
+                                if (route.empty()) {
+                                    clearWalk();
+                                    mvSkipDrop[target->netId] = now + 5000;
+                                    mvNextAt = now + 200;
+                                    return;
+                                }
+                                mvRoute.assign(route.begin(), route.end());
+                                mvGoalX = tx;
+                                mvGoalY = ty;
+                                mvMoving = true;
+                                mvSteps = 0;
+                            }
+                            if (mvRoute.empty()) {
+                                clearWalk();
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (++mvSteps > 600) {
+                                clearWalk();
+                                mvNextAt = now + 500;
+                                return;
+                            }
+                            auto step = mvRoute.front();
+                            mvRoute.pop_front();
+                            rotSendStateStep(step.first, step.second, step.first < localTileX);
+                            int delay = std::clamp(cfg.moveStepDelayMs, 50, 1000) +
+                                        static_cast<int>(rand() % 31);
+                            mvNextMs = now + static_cast<std::uint64_t>(delay);
+                            mvNextAt = now + 10;
+                            return;
+                        }
+                        case MvPhase::Drop: {
+                            if (now < mvNextAt) return;
+                            if (!mvInTarget(outWorldCfg, false)) {
+                                mvBeginWarp(outWorldCfg, MvPhase::Drop, "not in output");
+                                return;
+                            }
+                            if (worldW <= 0 || worldH <= 0 || tiles.empty() || !hasPos) {
+                                if (now - mvLastLog >= 3000) {
+                                    mvLastLog = now;
+                                    mvLog("DROP waiting for map/spawn");
+                                }
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            int have = invCount(itemId);
+                            if (have <= 0) {
+                                mvLog("drop done -> input");
+                                mvBeginWarp(inWorldCfg, MvPhase::Collect, "delivery complete");
+                                return;
+                            }
+                            if (mvDropSent && dropBlockedAt > mvDropSentAt) {
+                                dropBlockedAt = 0;
+                                {
+                                    std::lock_guard<std::mutex> lk(runtime.mu);
+                                    if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                                        runtime.pendingItemId == static_cast<std::uint32_t>(itemId)) {
+                                        runtime.pendingDialog = BotPendingDialog::None;
+                                    }
+                                }
+                                if (mvGuardSteps < 8 && rotGuardStep(cfg.moveDropHorizontal)) {
+                                    ++mvGuardSteps;
+                                    mvDropSent = false;
+                                    mvDropTries = 0;
+                                    mvLog("drop blocked -> step #" + std::to_string(mvGuardSteps));
+                                    mvNextAt = now + 250;
+                                    return;
+                                }
+                                mvLog("drop blocked, cannot step");
+                                mvDropSent = false;
+                                mvDropTries = 3;
+                                mvNextAt = now + 400;
+                                return;
+                            }
+                            if (!mvDropSent) {
+                                if (dialogBusy()) {
+                                    if (now - mvLastLog >= 3000) {
+                                        mvLastLog = now;
+                                        mvLog("drop waiting dialog clear");
+                                    }
+                                    mvNextAt = now + 100;
+                                    return;
+                                }
+                                if (mvDropTries >= 3) {
+                                    mvLog("drop failed after 3 tries item=" +
+                                          std::to_string(itemId) + " left=" + std::to_string(have));
+                                    mvBeginWarp(inWorldCfg, MvPhase::Collect, "drop failed -> input");
+                                    return;
+                                }
+                                {
+                                    std::lock_guard<std::mutex> lk(runtime.mu);
+                                    runtime.pendingDialog = BotPendingDialog::Drop;
+                                    runtime.pendingItemId = static_cast<std::uint32_t>(itemId);
+                                    runtime.pendingCount = static_cast<std::uint32_t>(have);
+                                }
+                                char body[160];
+                                std::snprintf(body, sizeof(body), "action|drop\n|itemID|%d\n", itemId);
+                                runtime.QueueText(2, body);
+                                mvLog("drop item=" + std::to_string(itemId) + " count=" +
+                                      std::to_string(have));
+                                mvDropSent = true;
+                                mvDropSentAt = now;
+                                ++mvDropTries;
+                                mvNextAt = now + 200;
+                                return;
+                            }
+                            if (dialogBusy()) {
+                                if (now - mvDropSentAt > 4000) {
+                                    {
+                                        std::lock_guard<std::mutex> lk(runtime.mu);
+                                        if (runtime.pendingDialog == BotPendingDialog::Drop &&
+                                            runtime.pendingItemId == static_cast<std::uint32_t>(itemId)) {
+                                            runtime.pendingDialog = BotPendingDialog::None;
+                                        }
+                                    }
+                                    mvLog("drop dialog timeout item=" + std::to_string(itemId));
+                                    mvDropSent = false;
+                                    mvNextAt = now + 500;
+                                    return;
+                                }
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (now - mvDropSentAt < 800) {
+                                mvNextAt = now + 100;
+                                return;
+                            }
+                            if (invCount(itemId) <= 0) {
+                                mvLog("drop confirmed item=" + std::to_string(itemId));
+                                mvBeginWarp(inWorldCfg, MvPhase::Collect, "delivery complete");
+                                return;
+                            }
+                            if (now - mvDropSentAt > 1500) mvDropSent = false;
+                            mvNextAt = now + 100;
+                            return;
+                        }
+                        case MvPhase::Done: {
+                            if (now < mvNextAt) return;
+                            if (!mvInTarget(inWorldCfg, false)) {
+                                mvBeginWarp(inWorldCfg, MvPhase::Collect, "resume in input");
+                                return;
+                            }
+                            bool hasTarget = false;
+                            for (const auto& d : drops) {
+                                if (!d.hasPos || d.itemId != itemId) continue;
+                                if (pendingCollected.count(d.netId)) continue;
+                                auto sk = mvSkipDrop.find(d.netId);
+                                if (sk != mvSkipDrop.end() && sk->second > now) continue;
+                                hasTarget = true;
+                                break;
+                            }
+                            if (hasTarget) {
+                                mvNoDropSince = 0;
+                                mvPhase = MvPhase::Collect;
+                                mvPhaseAt = now;
+                                mvNextAt = 0;
+                                mvLog("new source drops detected -> COLLECT");
+                                return;
+                            }
+                            if (invCount(itemId) > 0) {
+                                mvBeginWarp(outWorldCfg, MvPhase::Drop,
+                                            "carrying inventory -> output");
+                                return;
+                            }
+                            mvNextAt = now + 2000;
+                            return;
+                        }
                     }
-                    if (mvRoute.empty()) {
-                        mvMoving = false;
-                        mvNextMs = now + 300;
-                        return;
-                    }
-                    if (++mvSteps > 600) {
-                        mvMoving = false;
-                        mvRoute.clear();
-                        mvNextMs = now + 500;
-                        return;
-                    }
-                    auto step = mvRoute.front();
-                    mvRoute.pop_front();
-                    rotSendStateStep(step.first, step.second, step.first < localTileX);
-                    int delay = std::clamp(cfg.moveStepDelayMs, 50, 1000) + static_cast<int>(rand() % 31);
-                    mvNextMs = now + static_cast<std::uint64_t>(delay);
                 };
 
                 auto bfIdTick = [&](const BotAutomationConfig& cfg, std::uint64_t now) {
@@ -5957,10 +6514,16 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     spamIndex = 0;
                 }
 
+                const bool moveTransferActive = cfgCopy.moveEnabled && cfgCopy.moveItemId > 0 &&
+                                                !cfgCopy.rotationEnabled && !cfgCopy.plantEnabled &&
+                                                !cfgCopy.harvestEnabled && !cfgCopy.geigerEnabled &&
+                                                !cfgCopy.ghostEnabled && !cfgCopy.bfIdEnabled &&
+                                                !Trim(cfgCopy.moveInputWorld).empty() &&
+                                                !Trim(cfgCopy.moveOutputWorld).empty();
                 const bool rotationActive = (cfgCopy.rotationEnabled || cfgCopy.plantEnabled ||
                                              cfgCopy.harvestEnabled) && !cfgCopy.bfIdEnabled &&
                                             !cfgCopy.geigerEnabled && !cfgCopy.ghostEnabled;
-                if (!rotationActive) {
+                if (!rotationActive && !moveTransferActive) {
                     rotationAutoCollect(cfgCopy, cantTake, nowTick, false, 0);
                 }
 
@@ -5981,8 +6544,9 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                     return true;
                 };
-                if (!rotationActive && cfgCopy.autoFarm && hasPos && worldW > 0 && worldH > 0 &&
-                    !tiles.empty() && cfgCopy.itemId > 0 && anyBox && (cfgCopy.put || cfgCopy.breakBlocks)) {
+                if (!rotationActive && !moveTransferActive && cfgCopy.autoFarm && hasPos && worldW > 0 &&
+                    worldH > 0 && !tiles.empty() && cfgCopy.itemId > 0 && anyBox &&
+                    (cfgCopy.put || cfgCopy.breakBlocks)) {
                     int best = -1;
                     std::uint64_t bestNext = UINT64_MAX;
                     int bx = 0, by = 0;
@@ -6074,7 +6638,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                     if (cfgCopy.moveEnabled && !cfgCopy.rotationEnabled && !cfgCopy.plantEnabled &&
                         !cfgCopy.harvestEnabled && !cfgCopy.geigerEnabled && !cfgCopy.ghostEnabled)
-                        moveTick(cfgCopy, nowTick);
+                        moveTick(cfgCopy, cantTake, nowTick);
                 }
             }
 

@@ -391,6 +391,12 @@ public class MainActivity extends Activity {
         reload();
     }
 
+    public void leaveBot(int index) {
+        if (index < 0 || index >= snap.bots.size()) return;
+        NativeBridge.leaveBot(index);
+        reload();
+    }
+
     public void openOverlayMode() {
         if (!Settings.canDrawOverlays(this)) {
             pendingOverlay = true;

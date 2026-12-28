@@ -219,6 +219,10 @@ struct BotAutomationConfig {
     int moveTargetX = 0;
     int moveTargetY = 0;
     int moveStepDelayMs = 150;
+    int moveItemId = 0;
+    std::string moveInputWorld;
+    std::string moveOutputWorld;
+    bool moveDropHorizontal = false;
 
     bool plantEnabled = false;
     int plantSeedId = 3;
@@ -228,6 +232,7 @@ struct BotAutomationConfig {
     int plantStorageDelayMs = 500;
 
     bool harvestEnabled = false;
+    bool harvestOnly = false;
     int harvestTreeId = 3;
     std::string harvestWorld;
     std::string harvestStorageWorld;
@@ -427,6 +432,7 @@ public:
     void RemoveBot(size_t index);
     void StopAll();
     void WarpBot(size_t index, const std::string& targetWorld);
+    void LeaveBot(size_t index);
     void SetBotConfig(size_t index, const std::string& name, const std::string& loginMode,
                       const std::string& token, const std::string& username, const std::string& password,
                       const std::string& targetWorld);

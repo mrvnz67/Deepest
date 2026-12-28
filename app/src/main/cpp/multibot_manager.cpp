@@ -455,6 +455,29 @@ void MultiBotManager::WarpBot(size_t index, const std::string& targetWorld) {
     }
 }
 
+void MultiBotManager::LeaveBot(size_t index) {
+    if (index >= bots_.size()) return;
+    auto& bot = bots_[index];
+    if (!bot.runtime) return;
+    auto rt = bot.runtime;
+    bool inWorld = false;
+    {
+        std::lock_guard<std::mutex> lk(rt->mu);
+        inWorld = rt->inWorld;
+        rt->targetWorld = "EXIT";
+    }
+    bot.targetWorld = "EXIT";
+    rt->warpPending.store(false);
+    rt->manualWarp.store(false);
+    if (!rt->running.load() || !inWorld) {
+        rt->Log("Leave requested (not in world)");
+        return;
+    }
+    rt->QueueText(3, "action|quit_to_exit\n");
+    rt->SetStatus("Leaving world...");
+    rt->Log("Leave: quit_to_exit");
+}
+
 void MultiBotManager::StartClipboardListener() {
     listenerRunning_.store(true);
 }

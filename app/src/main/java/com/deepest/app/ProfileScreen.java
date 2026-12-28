@@ -221,20 +221,22 @@ public class ProfileScreen {
     }
 
     private int statusColor(Snapshot.BotInfo b) {
-        if (!b.running) return Ui.MUTED;
-        if (!b.error.isEmpty() || b.status.contains("failed")) return Ui.DANGER;
-        if (b.inWorld) return Ui.SUCCESS;
-        return Ui.WARN;
+        if (b.error != null && !b.error.isEmpty()) return Ui.DANGER;
+        if (b.luaRunning) return Ui.ACCENT_SOFT;
+        if (b.running) {
+            return b.automation != null && b.automation.geigerEnabled ? Ui.WARN : Ui.SUCCESS;
+        }
+        return Ui.MUTED;
     }
 
     private LinearLayout buildInfoCard(Snapshot.BotInfo b, int idx) {
         LinearLayout infoCard = Ui.card(act);
         infoCard.addView(panelHeader("Bot Information"));
         LinearLayout kv = Ui.col(act);
-        kv.addView(kvRow("Status", infoStatus = Ui.text(act, b.status, 12f, statusColor(b), false)));
+        kv.addView(kvRow("Status", infoStatus = Ui.text(act, b.statusLabel(), 12f, statusColor(b), false)));
         kv.addView(kvRow("GrowID", infoGrowId = Ui.text(act, growIdLabel(b), 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Position", infoPos = Ui.text(act, posLabel(b), 12f, Ui.TEXT, false)));
-        kv.addView(kvRow("World", infoWorld = Ui.text(act, b.world.isEmpty() ? "-" : b.world, 12f, Ui.TEXT, false)));
+        kv.addView(kvRow("World", infoWorld = Ui.text(act, b.worldLabel(), 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Gems / Ping", infoGems = Ui.text(act, b.gems + "  |  " + b.ping + " ms", 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Level", infoLevel = Ui.text(act,
                 b.level > 0 ? String.valueOf(b.level) : "-", 12f, Ui.TEXT, false)));
@@ -249,7 +251,7 @@ public class ProfileScreen {
         controls.addView(spaceY(6));
         LinearLayout cRow = Ui.row(act);
         TextView leave = Ui.button(act, "\u2190 Leave", false, false);
-        leave.setOnClickListener(v -> act.warpBot(idx, "EXIT"));
+        leave.setOnClickListener(v -> act.leaveBot(idx));
         cRow.addView(leave, halfLp(0));
         TextView warp = Ui.button(act, "\u2708 Warp", true, false);
         warp.setOnClickListener(v -> act.warpBot(idx, text(worldInput)));
@@ -493,12 +495,12 @@ public class ProfileScreen {
             headerStatus.setTextColor(b.running ? Ui.SUCCESS : Ui.MUTED);
         }
         if (infoStatus != null) {
-            infoStatus.setText(b.status == null || b.status.isEmpty() ? "-" : b.status);
+            infoStatus.setText(b.statusLabel());
             infoStatus.setTextColor(statusColor(b));
         }
         if (infoGrowId != null) infoGrowId.setText(growIdLabel(b));
         if (infoPos != null) infoPos.setText(posLabel(b));
-        if (infoWorld != null) infoWorld.setText(b.world == null || b.world.isEmpty() ? "-" : b.world);
+        if (infoWorld != null) infoWorld.setText(b.worldLabel());
         if (infoGems != null) infoGems.setText(b.gems + "  |  " + b.ping + " ms");
         if (infoLevel != null) {
             infoLevel.setText(b.level > 0 ? String.valueOf(b.level) : "-");

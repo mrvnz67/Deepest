@@ -81,6 +81,10 @@ public final class AutomationConfig {
     public int moveTargetX = 0;
     public int moveTargetY = 0;
     public int moveStepDelayMs = 150;
+    public int moveItemId = 0;
+    public String moveInputWorld = "";
+    public String moveOutputWorld = "";
+    public boolean moveDropHorizontal = false;
 
     public boolean plantEnabled = false;
     public int plantSeedId = 3;
@@ -90,6 +94,7 @@ public final class AutomationConfig {
     public int plantStorageDelayMs = 500;
 
     public boolean harvestEnabled = false;
+    public boolean harvestOnly = false;
     public int harvestTreeId = 3;
     public String harvestWorld = "";
     public String harvestStorageWorld = "";
@@ -205,6 +210,10 @@ public final class AutomationConfig {
         a.moveTargetX = o.optInt("moveTargetX", a.moveTargetX);
         a.moveTargetY = o.optInt("moveTargetY", a.moveTargetY);
         a.moveStepDelayMs = o.optInt("moveStepDelayMs", a.moveStepDelayMs);
+        a.moveItemId = o.optInt("moveItemId", a.moveItemId);
+        a.moveInputWorld = o.optString("moveInputWorld", a.moveInputWorld);
+        a.moveOutputWorld = o.optString("moveOutputWorld", a.moveOutputWorld);
+        a.moveDropHorizontal = o.optBoolean("moveDropHorizontal", a.moveDropHorizontal);
         a.plantEnabled = o.optBoolean("plantEnabled", a.plantEnabled);
         a.plantSeedId = o.optInt("plantSeedId", a.plantSeedId);
         a.plantWorld = o.optString("plantWorld", a.plantWorld);
@@ -212,6 +221,7 @@ public final class AutomationConfig {
         a.plantDelayMs = o.optInt("plantDelayMs", a.plantDelayMs);
         a.plantStorageDelayMs = o.optInt("plantStorageDelayMs", a.plantStorageDelayMs);
         a.harvestEnabled = o.optBoolean("harvestEnabled", a.harvestEnabled);
+        a.harvestOnly = o.optBoolean("harvestOnly", a.harvestOnly);
         a.harvestTreeId = o.optInt("harvestTreeId", a.harvestTreeId);
         a.harvestWorld = o.optString("harvestWorld", a.harvestWorld);
         a.harvestStorageWorld = o.optString("harvestStorageWorld", a.harvestStorageWorld);
@@ -326,6 +336,10 @@ public final class AutomationConfig {
             o.put("moveTargetX", moveTargetX);
             o.put("moveTargetY", moveTargetY);
             o.put("moveStepDelayMs", moveStepDelayMs);
+            o.put("moveItemId", moveItemId);
+            o.put("moveInputWorld", moveInputWorld);
+            o.put("moveOutputWorld", moveOutputWorld);
+            o.put("moveDropHorizontal", moveDropHorizontal);
             o.put("plantEnabled", plantEnabled);
             o.put("plantSeedId", plantSeedId);
             o.put("plantWorld", plantWorld);
@@ -333,6 +347,7 @@ public final class AutomationConfig {
             o.put("plantDelayMs", plantDelayMs);
             o.put("plantStorageDelayMs", plantStorageDelayMs);
             o.put("harvestEnabled", harvestEnabled);
+            o.put("harvestOnly", harvestOnly);
             o.put("harvestTreeId", harvestTreeId);
             o.put("harvestWorld", harvestWorld);
             o.put("harvestStorageWorld", harvestStorageWorld);

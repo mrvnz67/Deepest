@@ -78,10 +78,13 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     S("bfIdWebhook", a.bfIdWebhook); S("bfIdWordlist", a.bfIdWordlist);
     B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
     I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
+    I("moveItemId", a.moveItemId); S("moveInputWorld", a.moveInputWorld);
+    S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropHorizontal);
     B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
     S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
     I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
-    B("harvestEnabled", a.harvestEnabled); I("harvestTreeId", a.harvestTreeId);
+    B("harvestEnabled", a.harvestEnabled); B("harvestOnly", a.harvestOnly);
+    I("harvestTreeId", a.harvestTreeId);
     S("harvestWorld", a.harvestWorld); S("harvestStorageWorld", a.harvestStorageWorld);
     I("harvestDelayMs", a.harvestDelayMs);
     B("geigerEnabled", a.geigerEnabled); S("geigerHuntWorlds", a.geigerHuntWorlds);
@@ -189,6 +192,10 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.moveTargetX = JsonInt(m, "moveTargetX", a.moveTargetX);
     a.moveTargetY = JsonInt(m, "moveTargetY", a.moveTargetY);
     a.moveStepDelayMs = JsonInt(m, "moveStepDelayMs", a.moveStepDelayMs);
+    a.moveItemId = JsonInt(m, "moveItemId", a.moveItemId);
+    a.moveInputWorld = JsonStr(m, "moveInputWorld", a.moveInputWorld);
+    a.moveOutputWorld = JsonStr(m, "moveOutputWorld", a.moveOutputWorld);
+    a.moveDropHorizontal = JsonBool(m, "moveDropHorizontal", a.moveDropHorizontal);
     a.plantEnabled = JsonBool(m, "plantEnabled", a.plantEnabled);
     a.plantSeedId = JsonInt(m, "plantSeedId", a.plantSeedId);
     a.plantWorld = JsonStr(m, "plantWorld", a.plantWorld);
@@ -196,6 +203,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.plantDelayMs = JsonInt(m, "plantDelayMs", a.plantDelayMs);
     a.plantStorageDelayMs = JsonInt(m, "plantStorageDelayMs", a.plantStorageDelayMs);
     a.harvestEnabled = JsonBool(m, "harvestEnabled", a.harvestEnabled);
+    a.harvestOnly = JsonBool(m, "harvestOnly", a.harvestOnly);
     a.harvestTreeId = JsonInt(m, "harvestTreeId", a.harvestTreeId);
     a.harvestWorld = JsonStr(m, "harvestWorld", a.harvestWorld);
     a.harvestStorageWorld = JsonStr(m, "harvestStorageWorld", a.harvestStorageWorld);
@@ -274,7 +282,10 @@ std::string BuildSnapshot() {
         std::vector<std::string> logs;
         int worldW = 0, worldH = 0, bfAttempts = 0, bfFound = 0;
         std::string bfStatus, bfLastFound;
-        std::vector<uint16_t> tiles;
+        std::vector<uint16_t> tiles, tileBg;
+        std::vector<BotPlayerInfo> players;
+        std::vector<BotNpcInfo> npcs;
+        uint32_t selfNetId = 0;
         std::vector<std::pair<int, int>> inv;
         std::unordered_set<int> active;
         std::vector<BotDropInfo> drops;
@@ -308,6 +319,10 @@ std::string BuildSnapshot() {
             bfFound = bot.runtime->bfFound;
             bfLastFound = bot.runtime->bfLastFound;
             tiles = bot.runtime->tiles;
+            tileBg = bot.runtime->tileBg;
+            players = bot.runtime->players;
+            npcs = bot.runtime->npcs;
+            selfNetId = bot.runtime->selfNetId;
             inv.assign(bot.runtime->inventory.begin(), bot.runtime->inventory.end());
             active = bot.runtime->inventoryActive;
             drops = bot.runtime->drops;
@@ -356,6 +371,42 @@ std::string BuildSnapshot() {
             for (std::size_t k = 0; k < limit; ++k) {
                 if (k) j += ",";
                 j += std::to_string(tiles[k]);
+            }
+        }
+        j += "],";
+        j += "\"tileBg\":[";
+        {
+            std::size_t limit = tileBg.size();
+            if (worldW > 0 && worldH > 0) {
+                std::size_t expected = static_cast<std::size_t>(worldW) * static_cast<std::size_t>(worldH);
+                if (limit > expected) limit = expected;
+            }
+            for (std::size_t k = 0; k < limit; ++k) {
+                if (k) j += ",";
+                j += std::to_string(tileBg[k]);
+            }
+        }
+        j += "],";
+        j += "\"players\":[";
+        {
+            bool first = true;
+            for (const auto& pl : players) {
+                if (pl.netId == selfNetId) continue;
+                if (!first) j += ",";
+                first = false;
+                j += "{\"name\":\"" + JsonEscapeStr(pl.name) + "\",\"x\":" + JsonNum(pl.x) +
+                     ",\"y\":" + JsonNum(pl.y) + "}";
+            }
+        }
+        j += "],";
+        j += "\"npcs\":[";
+        {
+            bool first = true;
+            for (const auto& npc : npcs) {
+                if (!first) j += ",";
+                first = false;
+                j += "{\"type\":" + std::to_string(npc.type) + ",\"x\":" +
+                     std::to_string(npc.currentX) + ",\"y\":" + std::to_string(npc.currentY) + "}";
             }
         }
         j += "],";
@@ -486,6 +537,11 @@ Java_com_deepest_app_NativeBridge_stopAll(JNIEnv*, jclass) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_deepest_app_NativeBridge_warpBot(JNIEnv* env, jclass, jint index, jstring jTarget) {
     MultiBotManager::Get().WarpBot((size_t)index, Js(env, jTarget));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_deepest_app_NativeBridge_leaveBot(JNIEnv*, jclass, jint index) {
+    MultiBotManager::Get().LeaveBot((size_t)index);
 }
 
 extern "C" JNIEXPORT void JNICALL

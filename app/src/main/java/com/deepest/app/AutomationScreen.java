@@ -389,22 +389,34 @@ public class AutomationScreen implements TabScreen {
         }), Ui.matchWidth());
         contentCard.addView(spaceY(5));
 
-        LinearLayout targetRow = Ui.row(act);
-        targetRow.addView(Ui.label(act, "Target Tile", Ui.TEXT_SECONDARY, 12f),
-                Ui.lp(Ui.dp(80), ViewGroup.LayoutParams.WRAP_CONTENT));
-        EditText tx = Ui.intFieldLabeled(act, "X", draft.moveTargetX, v -> {
-            draft.moveTargetX = clamp(v, 0, 5000);
+        EditText item = Ui.intFieldLabeled(act, "Item ID", draft.moveItemId, v -> {
+            draft.moveItemId = clamp(v, 0, 100000);
             push();
         });
-        targetRow.addView(tx, Ui.lp(Ui.dp(80), Ui.dp(32)));
-        LinearLayout.LayoutParams xlp = Ui.lp(Ui.dp(80), Ui.dp(32));
-        xlp.leftMargin = Ui.dp(6);
-        EditText ty = Ui.intFieldLabeled(act, "Y", draft.moveTargetY, v -> {
-            draft.moveTargetY = clamp(v, 0, 5000);
+        contentCard.addView(item, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(36)));
+        contentCard.addView(spaceY(5));
+
+        EditText input = Ui.inputValue(act, "Input world (source drops)", draft.moveInputWorld);
+        Ui.bindText(input, s -> {
+            draft.moveInputWorld = s.trim();
             push();
         });
-        targetRow.addView(ty, xlp);
-        contentCard.addView(targetRow, Ui.matchWidth());
+        contentCard.addView(input, Ui.matchWidth());
+        contentCard.addView(spaceY(5));
+
+        EditText output = Ui.inputValue(act, "Output world (drop target)", draft.moveOutputWorld);
+        Ui.bindText(output, s -> {
+            draft.moveOutputWorld = s.trim();
+            push();
+        });
+        contentCard.addView(output, Ui.matchWidth());
+        contentCard.addView(spaceY(5));
+
+        contentCard.addView(Ui.toggleRow(act, "Drop Horizontal (off = vertical)",
+                draft.moveDropHorizontal, v -> {
+                    draft.moveDropHorizontal = v;
+                    push();
+                }), Ui.matchWidth());
         contentCard.addView(spaceY(5));
 
         contentCard.addView(Ui.labeledSeek(act, "Step Delay ms", 50, 1000, clamp(draft.moveStepDelayMs, 50, 1000), v -> {
@@ -412,7 +424,6 @@ public class AutomationScreen implements TabScreen {
             push();
         }), Ui.matchWidth());
         contentCard.addView(spaceY(3));
-        contentCard.addView(Ui.hint(act, "Move: bot auto-walk ke tile target (X, Y) pakai pathfinder. Nonaktif saat Rotation atau BF ID aktif."), Ui.matchWidth());
     }
 
     private void buildBfId() {
@@ -502,12 +513,15 @@ public class AutomationScreen implements TabScreen {
             push();
         }), Ui.matchWidth());
         contentCard.addView(spaceY(8));
-        contentCard.addView(Ui.hint(act, "Plant: jika seed di BP habis, bot ke Storage Seed, collect seed sesuai Seed ID, lalu kembali ke farm dan plant zigzag sampai tidak ada tile kosong."), Ui.matchWidth());
     }
 
     private void buildHarvest() {
         contentCard.addView(Ui.toggleRow(act, "Enable Harvest", draft.harvestEnabled, v -> {
             draft.harvestEnabled = v;
+            push();
+        }), Ui.matchWidth());
+        contentCard.addView(Ui.toggleRow(act, "Harvest Only", draft.harvestOnly, v -> {
+            draft.harvestOnly = v;
             push();
         }), Ui.matchWidth());
         contentCard.addView(spaceY(8));
@@ -552,7 +566,6 @@ public class AutomationScreen implements TabScreen {
             push();
         }), Ui.matchWidth());
         contentCard.addView(spaceY(8));
-        contentCard.addView(Ui.hint(act, "Harvest: hanya panen tree ready. Jika block (Tree ID - 1) di BP >= 200, bot ke Storage World untuk drop Tree ID dan block, lalu kembali ke farm."), Ui.matchWidth());
     }
 
     private void buildGeiger() {
@@ -584,7 +597,6 @@ public class AutomationScreen implements TabScreen {
         });
         contentCard.addView(Ui.fieldRow(act, "Storage Geiger", pickup, 104), Ui.matchWidth());
         contentCard.addView(spaceY(8));
-        contentCard.addView(Ui.hint(act, "Geiger: cari counter di Storage Geiger jika belum punya, wear counter, warp ke Hunt World, cari prize dengan probe geiger, drop prize ke Storage Reward, lalu tunggu recharge. World boleh pakai WORLD:door atau WORLD|door, pisahkan dengan koma."), Ui.matchWidth());
     }
 
     private void buildGhost() {
@@ -621,7 +633,6 @@ public class AutomationScreen implements TabScreen {
         });
         contentCard.addView(Ui.fieldRow(act, "Storage World", storage, 104), Ui.matchWidth());
         contentCard.addView(spaceY(8));
-        contentCard.addView(Ui.hint(act, "Ghost: auto collect sesuai radius, cari NPC, punch sampai posisi NPC di tile bot, place trap di bawah, lalu punch sampai dapat reward. Jika reward lebih dari 20, bot ke Storage World untuk drop reward, trap, dan 1 seed trap jika ada."), Ui.matchWidth());
     }
 
     private void buildSpam() {

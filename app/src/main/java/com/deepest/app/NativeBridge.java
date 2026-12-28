@@ -18,6 +18,7 @@ public final class NativeBridge {
     public static native void stopBot(int index);
     public static native void stopAll();
     public static native void warpBot(int index, String target);
+    public static native void leaveBot(int index);
     public static native void moveBot(int index, int dx, int dy);
     public static native void interactBot(int index);
     public static native void setBotAutomation(int index, String json);

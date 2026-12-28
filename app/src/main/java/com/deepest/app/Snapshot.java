@@ -37,6 +37,9 @@ public final class Snapshot {
         public int worldW;
         public int worldH;
         public int[] tiles = new int[0];
+        public int[] tileBg = new int[0];
+        public List<PlayerInfo> players = new ArrayList<>();
+        public List<NpcInfo> npcs = new ArrayList<>();
         public int bfAttempts;
         public int bfFound;
         public String bfStatus = "";
@@ -51,6 +54,30 @@ public final class Snapshot {
             if ("custom".equals(loginMode)) return "Custom";
             return "Google";
         }
+
+        public String worldLabel() {
+            if (!inWorld) return "not in world";
+            return (world == null || world.isEmpty()) ? "-" : world;
+        }
+
+        public String statusLabel() {
+            if (luaRunning) return "Run Lua Executor";
+            if (running && automation != null && automation.geigerEnabled) return "Auto Geiger";
+            if (running) return "Running";
+            return "Idle";
+        }
+    }
+
+    public static final class PlayerInfo {
+        public String name = "";
+        public float x;
+        public float y;
+    }
+
+    public static final class NpcInfo {
+        public int type;
+        public int x;
+        public int y;
     }
 
     public static final class InvItem {
@@ -140,6 +167,35 @@ public final class Snapshot {
                     if (tiles != null) {
                         b.tiles = new int[tiles.length()];
                         for (int k = 0; k < tiles.length(); ++k) b.tiles[k] = tiles.optInt(k, 0);
+                    }
+                    JSONArray tileBg = rt.optJSONArray("tileBg");
+                    if (tileBg != null) {
+                        b.tileBg = new int[tileBg.length()];
+                        for (int k = 0; k < tileBg.length(); ++k) b.tileBg[k] = tileBg.optInt(k, 0);
+                    }
+                    JSONArray players = rt.optJSONArray("players");
+                    if (players != null) {
+                        for (int k = 0; k < players.length(); ++k) {
+                            JSONObject po = players.optJSONObject(k);
+                            if (po == null) continue;
+                            PlayerInfo p = new PlayerInfo();
+                            p.name = po.optString("name", "");
+                            p.x = (float) po.optDouble("x", 0.0);
+                            p.y = (float) po.optDouble("y", 0.0);
+                            b.players.add(p);
+                        }
+                    }
+                    JSONArray npcs = rt.optJSONArray("npcs");
+                    if (npcs != null) {
+                        for (int k = 0; k < npcs.length(); ++k) {
+                            JSONObject no = npcs.optJSONObject(k);
+                            if (no == null) continue;
+                            NpcInfo n = new NpcInfo();
+                            n.type = no.optInt("type", 0);
+                            n.x = no.optInt("x", 0);
+                            n.y = no.optInt("y", 0);
+                            b.npcs.add(n);
+                        }
                     }
                     JSONArray inv = rt.optJSONArray("inventory");
                     if (inv != null) {
