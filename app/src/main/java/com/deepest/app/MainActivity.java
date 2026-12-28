@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String[] TAB_NAMES = {
-            "Bots", "Lists", "Proxy", "Automation", "Executor", "ItemsDB"
+            "Bots", "Fleet", "Proxy", "Automation", "Lua", "Items"
     };
     private static final String GOOGLE_HELP =
             "Sign in with Google in the browser. After it finishes, copy the page URL (tap the address bar \u2192 Copy) "
@@ -186,8 +186,8 @@ public class MainActivity extends Activity {
 
         LinearLayout bar = Ui.row(this);
         bar.setBackgroundColor(Ui.BG);
-        bar.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(10), Ui.dp(4));
-        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(54)));
+        bar.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(4));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(56)));
 
         boolean compact = Ui.compact();
         LinearLayout brand = Ui.row(this);
@@ -199,11 +199,10 @@ public class MainActivity extends Activity {
         LinearLayout brandText = Ui.col(this);
         brandText.setPadding(Ui.dp(6), 0, 0, 0);
         brandText.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(this, "Deepest", compact ? 17f : 19f, Ui.ACCENT_SOFT, true);
+        TextView title = Ui.text(this, "Deepest", compact ? 17f : 19f, Ui.TEXT, true);
         brandText.addView(title);
         if (!compact && Ui.heightDp() >= 400) {
-            TextView sub = Ui.text(this, "MULTIBOT FLEET", 8f, Ui.MUTED, true);
-            sub.setLetterSpacing(0.16f);
+            TextView sub = Ui.text(this, "Multi-bot fleet", 10f, Ui.MUTED, false);
             brandText.addView(sub);
         }
         brand.addView(brandText);
@@ -239,7 +238,7 @@ public class MainActivity extends Activity {
         tslp.rightMargin = Ui.dp(compact ? 4 : 8);
         bar.addView(tabRow, tslp);
 
-        statusChip = Ui.chip(this, "IDLE", Ui.MUTED);
+        statusChip = Ui.chip(this, "\u25CF Idle", Ui.MUTED);
         bar.addView(statusChip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView overlayBtn = Ui.button(this, "Overlay", false, false);
@@ -272,8 +271,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabLabels.size(); ++i) {
             boolean active = i == index;
             tabLabels.get(i).setTextColor(active ? Ui.TEXT : Ui.TEXT_SECONDARY);
-            tabLabels.get(i).setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tabUnderlines.get(i).setBackground(i == index ? Ui.shape(Ui.ACCENT_SOFT, 1) : null);
+            tabLabels.get(i).setTypeface(active ? Ui.medium() : Typeface.DEFAULT);
+            tabUnderlines.get(i).setBackground(i == index ? Ui.shape(Ui.ACCENT, 1) : null);
         }
         switch (index) {
             case 0: currentScreen = new BotsScreen(this); break;
@@ -326,7 +325,7 @@ public class MainActivity extends Activity {
             statusChip.setText("\u25CF " + snap.activeCount() + " lua active");
             statusChip.setTextColor(Ui.ACCENT_SOFT);
         } else {
-            statusChip.setText(total > 0 ? total + " bots \u00B7 idle" : "IDLE");
+            statusChip.setText(total > 0 ? "\u25CF " + total + " bots \u00B7 idle" : "\u25CF Idle");
             statusChip.setTextColor(Ui.MUTED);
         }
     }

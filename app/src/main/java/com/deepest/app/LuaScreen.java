@@ -44,18 +44,18 @@ public class LuaScreen implements TabScreen {
     public View build() {
         LinearLayout root = Ui.col(act);
         root.setBackgroundColor(Ui.BG);
-        root.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
+        root.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
         LinearLayout card = Ui.card(act);
         LinearLayout.LayoutParams clp = Ui.lp(0, 0, 1f);
         card.setLayoutParams(clp);
 
         LinearLayout header = Ui.row(act);
-        TextView sectionTitle = Ui.section(act, "Lua Executor");
+        TextView sectionTitle = Ui.section(act, "Lua executor");
         Ui.singleLine(sectionTitle);
         header.addView(sectionTitle, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.55f));
         CheckBox all = new CheckBox(act);
-        all.setText("Select All");
+        all.setText("Select all");
         all.setTextColor(Ui.TEXT_SECONDARY);
         all.setTextSize(12f);
         all.setChecked(selectAllBots);
@@ -65,7 +65,7 @@ public class LuaScreen implements TabScreen {
             if (pickerLabel != null) pickerLabel.setVisibility(v ? View.GONE : View.VISIBLE);
         });
         header.addView(all);
-        pickerLabel = Ui.input(act, "Select bot...");
+        pickerLabel = Ui.input(act, "Select bot");
         pickerLabel.setClickable(true);
         pickerLabel.setOnClickListener(v -> showBotPicker());
         Ui.singleLine(pickerLabel);
@@ -100,14 +100,16 @@ public class LuaScreen implements TabScreen {
 
         LinearLayout infoRow = Ui.row(act);
         infoRow.setPadding(0, Ui.dp(6), 0, Ui.dp(4));
-        infoRow.addView(Ui.bold(act, b.name == null || b.name.isEmpty() ? "(unnamed)" : b.name, Ui.ACCENT_SOFT, 12.5f));
+        infoRow.addView(Ui.bold(act, b.name == null || b.name.isEmpty() ? "(unnamed)" : b.name, Ui.TEXT, 12.5f));
         metaView = Ui.text(act, "", 11f, Ui.MUTED, false);
+        metaView.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams mlp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mlp.leftMargin = Ui.dp(10);
         infoRow.addView(metaView, mlp);
         luaStateView = Ui.bold(act, "Lua: " + b.luaStatus, Ui.ACCENT_SOFT, 11.5f);
         infoRow.addView(luaStateView);
         host.addView(infoRow, Ui.matchWidth());
+        host.addView(spaceY(4));
 
         editor = new EditText(act);
         editor.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER_SOFT, 1f));
@@ -136,7 +138,7 @@ public class LuaScreen implements TabScreen {
             }
         });
         host.addView(editor, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        host.addView(spaceY(5));
+        host.addView(spaceY(8));
 
         LinearLayout actions = Ui.row(act);
         TextView run = Ui.button(act, "Run Script", true, false);
@@ -144,7 +146,7 @@ public class LuaScreen implements TabScreen {
         actions.addView(run);
         TextView clear = Ui.button(act, "Clear", false, false);
         LinearLayout.LayoutParams clp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
-        clp.leftMargin = Ui.dp(6);
+        clp.leftMargin = Ui.dp(8);
         clear.setOnClickListener(v -> {
             if (editor != null) editor.setText("");
             statusMsg = "Draft cleared.";
@@ -170,7 +172,7 @@ public class LuaScreen implements TabScreen {
         String s = editor.getText().toString();
         int lines = 1;
         for (int i = 0; i < s.length(); ++i) if (s.charAt(i) == '\n') ++lines;
-        metaView.setText(lines + " lines  |  " + s.length() + " chars");
+        metaView.setText(lines + " lines \u00B7 " + s.length() + " chars");
         if (statusView != null) statusView.setText(statusMsg);
     }
 

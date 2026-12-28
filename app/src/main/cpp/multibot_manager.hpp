@@ -111,6 +111,8 @@ struct BotTileExtraInfo {
     int volume = 0;
     int lastUpdate = 0;
     int fruitCount = 0;
+    int itemId = 0;
+    int itemPrice = 0;
     std::string label;
     std::string padding1;
     std::map<int, int> adminList;
@@ -138,6 +140,7 @@ enum class BotPendingDialog : uint8_t {
     Trash = 2,
     AccessLock = 3,
     AccessOk = 4,
+    Vend = 5,
 };
 
 struct BotAutomationConfig {
@@ -223,6 +226,7 @@ struct BotAutomationConfig {
     std::string moveInputWorld;
     std::string moveOutputWorld;
     bool moveDropHorizontal = false;
+    int moveDropMode = 0;
 
     bool plantEnabled = false;
     int plantSeedId = 3;

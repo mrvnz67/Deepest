@@ -27,10 +27,8 @@ public class ProfileScreen {
     private TextView infoLevel;
     private TextView infoPlaytime;
     private EditText worldInput;
-    private TextView speedLabel;
     private TextView logView;
     private String logSig = "";
-    private float moveSpeed = 1.0f;
     private int localMoveDelay = 150;
     private boolean dynamicDelay = true;
 
@@ -44,7 +42,7 @@ public class ProfileScreen {
         scroller.setVerticalScrollBarEnabled(false);
         scroller.setBackgroundColor(Ui.BG);
         host = Ui.col(act);
-        host.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
+        host.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
         scroller.addView(host, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         builtKey = "";
@@ -72,7 +70,6 @@ public class ProfileScreen {
         infoLevel = null;
         infoPlaytime = null;
         worldInput = null;
-        speedLabel = null;
         int idx = act.selectedBot();
         if (idx < 0) {
             builtKey = "empty";
@@ -88,20 +85,20 @@ public class ProfileScreen {
 
         LinearLayout head = Ui.row(act);
         TextView nameView = Ui.bold(act, b.name == null || b.name.isEmpty() ? "(unnamed)" : b.name,
-                Ui.ACCENT_SOFT, 15f);
+                Ui.TEXT, 15f);
         Ui.singleLine(nameView);
         head.addView(nameView, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        headerStatus = Ui.chip(act, b.running ? "ACTIVE" : "IDLE",
+        headerStatus = Ui.chip(act, b.running ? "\u25CF Active" : "\u25CF Idle",
                 b.running ? Ui.SUCCESS : Ui.MUTED);
-        headerStatus.setPadding(Ui.dp(7), Ui.dp(3), Ui.dp(7), Ui.dp(3));
+        headerStatus.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
         head.addView(headerStatus);
         host.addView(head, Ui.matchWidth());
         if (b.error != null && !b.error.isEmpty()) {
             errorView = Ui.text(act, "Last error: " + b.error, 11.5f, Ui.DANGER, false);
-            errorView.setPadding(0, Ui.dp(3), 0, 0);
+            errorView.setPadding(0, Ui.dp(4), 0, 0);
             host.addView(errorView, Ui.matchWidth());
         }
-        host.addView(spaceY(6));
+        host.addView(spaceY(8));
 
         boolean twoCol = Ui.widthDp() * 0.70f >= 520f;
 
@@ -115,28 +112,28 @@ public class ProfileScreen {
             row1.setGravity(Gravity.TOP);
             row1.addView(infoCard, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             LinearLayout.LayoutParams m1 = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            m1.leftMargin = Ui.dp(8);
-            row1.addView(moveCard, m1);
-            host.addView(row1, Ui.matchWidth());
-            host.addView(spaceY(6));
+                m1.leftMargin = Ui.dp(12);
+                row1.addView(moveCard, m1);
+                host.addView(row1, Ui.matchWidth());
+                host.addView(spaceY(12));
 
-            LinearLayout row2 = Ui.row(act);
-            row2.setGravity(Gravity.TOP);
-            row2.addView(prefCard, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-            LinearLayout.LayoutParams m2 = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            m2.leftMargin = Ui.dp(8);
+                LinearLayout row2 = Ui.row(act);
+                row2.setGravity(Gravity.TOP);
+                row2.addView(prefCard, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                LinearLayout.LayoutParams m2 = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                m2.leftMargin = Ui.dp(12);
             row2.addView(intervalsCard, m2);
             host.addView(row2, Ui.matchWidth());
         } else {
             host.addView(infoCard, Ui.matchWidth());
-            host.addView(spaceY(6));
+            host.addView(spaceY(12));
             host.addView(moveCard, Ui.matchWidth());
-            host.addView(spaceY(6));
+            host.addView(spaceY(12));
             host.addView(prefCard, Ui.matchWidth());
-            host.addView(spaceY(6));
+            host.addView(spaceY(12));
             host.addView(intervalsCard, Ui.matchWidth());
         }
-        host.addView(spaceY(6));
+        host.addView(spaceY(12));
 
         LinearLayout logCard = Ui.card(act);
         logCard.addView(panelHeader("Live Log"));
@@ -176,7 +173,7 @@ public class ProfileScreen {
     }
 
     private LinearLayout.LayoutParams halfLp(int leftMargin) {
-        LinearLayout.LayoutParams p = Ui.lp(0, Ui.dp(30), 1f);
+        LinearLayout.LayoutParams p = Ui.lp(0, Ui.dp(32), 1f);
         p.leftMargin = Ui.dp(leftMargin);
         return p;
     }
@@ -186,10 +183,8 @@ public class ProfileScreen {
     }
 
     private View panelHeader(String title) {
-        TextView t = Ui.bold(act, title.toUpperCase(), Ui.MUTED, 10f);
-        t.setLetterSpacing(0.08f);
-        t.setBackgroundColor(Ui.INSET);
-        t.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+        TextView t = Ui.bold(act, title, Ui.MUTED, 11f);
+        t.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams lp = Ui.matchWidth();
         lp.bottomMargin = Ui.dp(8);
         t.setLayoutParams(lp);
@@ -198,9 +193,9 @@ public class ProfileScreen {
 
     private View kvRow(String key, View value) {
         LinearLayout r = Ui.row(act);
-        r.setPadding(0, Ui.dp(2), 0, Ui.dp(2));
-        TextView k = Ui.text(act, key, 11.5f, Ui.MUTED, false);
-        r.addView(k, Ui.lp(Ui.dp(86), ViewGroup.LayoutParams.WRAP_CONTENT));
+        r.setPadding(0, Ui.dp(3), 0, Ui.dp(3));
+        TextView k = Ui.text(act, key, 12f, Ui.MUTED, false);
+        r.addView(k, Ui.lp(Ui.dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
         if (value instanceof TextView) {
             ((TextView) value).setMaxLines(1);
             ((TextView) value).setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -237,34 +232,34 @@ public class ProfileScreen {
         kv.addView(kvRow("GrowID", infoGrowId = Ui.text(act, growIdLabel(b), 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Position", infoPos = Ui.text(act, posLabel(b), 12f, Ui.TEXT, false)));
         kv.addView(kvRow("World", infoWorld = Ui.text(act, b.worldLabel(), 12f, Ui.TEXT, false)));
-        kv.addView(kvRow("Gems / Ping", infoGems = Ui.text(act, b.gems + "  |  " + b.ping + " ms", 12f, Ui.TEXT, false)));
+        kv.addView(kvRow("Gems / ping", infoGems = Ui.text(act, b.gems + " \u00B7 " + b.ping + " ms", 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Level", infoLevel = Ui.text(act,
                 b.level > 0 ? String.valueOf(b.level) : "-", 12f, Ui.TEXT, false)));
         kv.addView(kvRow("Playtime", infoPlaytime = Ui.text(act,
                 b.playtime == null || b.playtime.isEmpty() ? "-" : b.playtime, 12f, Ui.TEXT, false)));
         infoCard.addView(kv, Ui.matchWidth());
-        infoCard.addView(spaceY(6));
+        infoCard.addView(spaceY(8));
 
         LinearLayout controls = Ui.col(act);
         worldInput = Ui.inputValue(act, "World name", b.targetWorld == null ? "" : b.targetWorld);
         controls.addView(worldInput, Ui.matchWidth());
-        controls.addView(spaceY(6));
+        controls.addView(spaceY(8));
         LinearLayout cRow = Ui.row(act);
-        TextView leave = Ui.button(act, "\u2190 Leave", false, false);
+        TextView leave = Ui.button(act, "Leave", false, false);
         leave.setOnClickListener(v -> act.leaveBot(idx));
         cRow.addView(leave, halfLp(0));
-        TextView warp = Ui.button(act, "\u2708 Warp", true, false);
+        TextView warp = Ui.button(act, "Warp", true, false);
         warp.setOnClickListener(v -> act.warpBot(idx, text(worldInput)));
-        cRow.addView(warp, halfLp(6));
+        cRow.addView(warp, halfLp(8));
         controls.addView(cRow, Ui.matchWidth());
-        controls.addView(spaceY(5));
+        controls.addView(spaceY(8));
         LinearLayout cRow2 = Ui.row(act);
         TextView connect = Ui.button(act, "Connect", true, false);
         connect.setOnClickListener(v -> act.startBot(idx));
         cRow2.addView(connect, halfLp(0));
         TextView disconnect = Ui.button(act, "Disconnect", false, true);
         disconnect.setOnClickListener(v -> act.stopBot(idx));
-        cRow2.addView(disconnect, halfLp(6));
+        cRow2.addView(disconnect, halfLp(8));
         controls.addView(cRow2, Ui.matchWidth());
         infoCard.addView(controls, Ui.matchWidth());
         return infoCard;
@@ -275,8 +270,8 @@ public class ProfileScreen {
         card.addView(panelHeader("Movement"));
         LinearLayout grid = Ui.col(act);
         grid.setGravity(Gravity.CENTER_HORIZONTAL);
-        int bs = 40;
-        int gap = 6;
+        int bs = 56;
+        int gap = 8;
         grid.addView(moveRow(idx, "\u25B2", 0, -1, bs, gap));
         LinearLayout mid = Ui.row(act);
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -286,17 +281,6 @@ public class ProfileScreen {
         grid.addView(mid);
         grid.addView(moveRow(idx, "\u25BC", 0, 1, bs, gap));
         card.addView(grid, Ui.matchWidth());
-        card.addView(spaceY(6));
-        speedLabel = Ui.bold(act, String.format(java.util.Locale.US, "%.1fx", moveSpeed), Ui.ACCENT_SOFT, 12f);
-        LinearLayout speedRow = Ui.row(act);
-        speedRow.addView(Ui.label(act, "Speed", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
-        speedRow.addView(Ui.seekBar(act, 5, 30, Math.round(moveSpeed * 10f), v -> {
-            moveSpeed = v / 10f;
-            if (speedLabel != null) speedLabel.setText(String.format(java.util.Locale.US, "%.1fx", moveSpeed));
-        }), Ui.lp(0, Ui.dp(28), 1f));
-        speedLabel.setGravity(Gravity.END);
-        speedRow.addView(speedLabel, Ui.lp(Ui.dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
-        card.addView(speedRow, Ui.matchWidth());
         return card;
     }
 
@@ -491,7 +475,7 @@ public class ProfileScreen {
             }
         }
         if (headerStatus != null) {
-            headerStatus.setText(b.running ? "ACTIVE" : "IDLE");
+            headerStatus.setText(b.running ? "\u25CF Active" : "\u25CF Idle");
             headerStatus.setTextColor(b.running ? Ui.SUCCESS : Ui.MUTED);
         }
         if (infoStatus != null) {
@@ -501,7 +485,7 @@ public class ProfileScreen {
         if (infoGrowId != null) infoGrowId.setText(growIdLabel(b));
         if (infoPos != null) infoPos.setText(posLabel(b));
         if (infoWorld != null) infoWorld.setText(b.worldLabel());
-        if (infoGems != null) infoGems.setText(b.gems + "  |  " + b.ping + " ms");
+        if (infoGems != null) infoGems.setText(b.gems + " \u00B7 " + b.ping + " ms");
         if (infoLevel != null) {
             infoLevel.setText(b.level > 0 ? String.valueOf(b.level) : "-");
         }

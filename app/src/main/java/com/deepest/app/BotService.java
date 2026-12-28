@@ -315,22 +315,22 @@ public class BotService extends Service {
 
         overlayPanel = Ui.col(this);
         GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(0xF20D0F16);
-        panelBg.setCornerRadius(Ui.dp(2));
-        panelBg.setStroke(Math.max(1, Ui.dp(1.2f)), Ui.ACCENT);
+        panelBg.setColor(0xF2101722);
+        panelBg.setCornerRadius(Ui.dp(12));
+        panelBg.setStroke(Math.max(1, Ui.dp(1)), Ui.BORDER_SOFT);
         overlayPanel.setBackground(panelBg);
-        overlayPanel.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        overlayPanel.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
         int panelW = Math.max(Ui.dp(196), Math.min(Ui.dp(240), Math.round(Ui.widthPx() * 0.30f)));
         overlayPanel.setLayoutParams(new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout header = Ui.row(this);
         overlayDot = Ui.text(this, "\u25CF", 11f, Ui.ACCENT_SOFT, true);
         header.addView(overlayDot);
-        TextView title = Ui.bold(this, "Deepest", Ui.ACCENT_SOFT, 13f);
+        TextView title = Ui.bold(this, "Deepest", Ui.TEXT, 13f);
         LinearLayout.LayoutParams tlp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.leftMargin = Ui.dp(5);
+        tlp.leftMargin = Ui.dp(6);
         header.addView(title, tlp);
-        TextView sub = Ui.text(this, "MULTIBOT", 8f, Ui.MUTED, true);
+        TextView sub = Ui.text(this, "Multi-bot", 10f, Ui.MUTED, false);
         LinearLayout.LayoutParams slp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.leftMargin = Ui.dp(6);
         header.addView(sub, slp);
@@ -351,6 +351,7 @@ public class BotService extends Service {
         LinearLayout.LayoutParams smlp = Ui.matchWidth();
         smlp.topMargin = Ui.dp(4);
         overlaySummary.setLayoutParams(smlp);
+        overlaySummary.setTypeface(android.graphics.Typeface.MONOSPACE);
         overlayPanel.addView(overlaySummary);
 
         overlayBotList = Ui.col(this);
@@ -362,7 +363,7 @@ public class BotService extends Service {
         LinearLayout.LayoutParams alpp = Ui.matchWidth();
         alpp.topMargin = Ui.dp(6);
         TextView open = Ui.button(this, "Open", true, false);
-        open.setTextSize(11f);
+        open.setTextSize(11.5f);
         open.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
         open.setOnClickListener(v -> {
             hideOverlayInternal();
@@ -373,11 +374,11 @@ public class BotService extends Service {
             } catch (Exception ignored) {}
         });
         actions.addView(open, Ui.lp(0, Ui.dp(28), 1f));
-        TextView stop = Ui.button(this, "Stop All", false, true);
-        stop.setTextSize(11f);
+        TextView stop = Ui.button(this, "Stop all", false, true);
+        stop.setTextSize(11.5f);
         stop.setPadding(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
         LinearLayout.LayoutParams stlp = Ui.lp(0, Ui.dp(28), 1f);
-        stlp.leftMargin = Ui.dp(5);
+        stlp.leftMargin = Ui.dp(6);
         stop.setOnClickListener(v -> {
             NativeBridge.stopAll();
             refreshSnap();
@@ -388,16 +389,16 @@ public class BotService extends Service {
         close.setTextSize(11f);
         close.setPadding(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
         LinearLayout.LayoutParams clp = Ui.lp(Ui.dp(32), Ui.dp(28));
-        clp.leftMargin = Ui.dp(5);
+        clp.leftMargin = Ui.dp(6);
         close.setOnClickListener(v -> hideOverlayInternal());
         actions.addView(close, clp);
         overlayPanel.addView(actions, alpp);
 
         overlayBubble = Ui.row(this);
         GradientDrawable bubbleBg = new GradientDrawable();
-        bubbleBg.setColor(0xF233206B);
-        bubbleBg.setCornerRadius(Ui.dp(23));
-        bubbleBg.setStroke(Math.max(1, Ui.dp(1.5f)), Ui.ACCENT_SOFT);
+        bubbleBg.setColor(0xF20E3B4A);
+        bubbleBg.setCornerRadius(Ui.dp(12));
+        bubbleBg.setStroke(Math.max(1, Ui.dp(1)), Ui.ACCENT);
         overlayBubble.setBackground(bubbleBg);
         overlayBubble.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
         overlayBubble.setMinimumHeight(Ui.dp(42));
@@ -422,7 +423,7 @@ public class BotService extends Service {
         int inWorld = snap.inWorldCount();
         int active = snap.activeCount();
         if (overlaySummary != null) overlaySummary.setText(active == 0 ? "Idle \u00B7 " + snap.bots.size() + " accounts"
-                : "Running " + run + " \u00B7 In world " + inWorld);
+                : "Running " + run + " \u00B7 in world " + inWorld);
         if (overlayDot != null) overlayDot.setTextColor(active > 0 ? Ui.SUCCESS : Ui.MUTED);
         if (overlayBadge != null) {
             overlayBadge.setText(String.valueOf(active));

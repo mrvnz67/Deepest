@@ -33,16 +33,15 @@ public class DebugScreen extends LinearLayout {
         this.act = act;
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.PANEL2);
-        setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
-        TextView title = Ui.bold(act, "DEBUG", Ui.MUTED, 10f);
-        title.setLetterSpacing(0.08f);
+        TextView title = Ui.bold(act, "Debug", Ui.MUTED, 11f);
         addView(title, Ui.matchWidth());
 
         statusView = Ui.text(act, "Packet debug categories (per selected bot)", 10.5f, Ui.TEXT_SECONDARY, false);
         LinearLayout.LayoutParams stLp = Ui.matchWidth();
-        stLp.topMargin = Ui.dp(2);
-        stLp.bottomMargin = Ui.dp(5);
+        stLp.topMargin = Ui.dp(4);
+        stLp.bottomMargin = Ui.dp(8);
         addView(statusView, stLp);
 
         LinearLayout rowA = Ui.row(act);
@@ -61,8 +60,8 @@ public class DebugScreen extends LinearLayout {
 
         LinearLayout actions = Ui.row(act);
         LinearLayout.LayoutParams actLp = Ui.matchWidth();
-        actLp.topMargin = Ui.dp(6);
-        actLp.bottomMargin = Ui.dp(6);
+        actLp.topMargin = Ui.dp(8);
+        actLp.bottomMargin = Ui.dp(8);
         TextView clearBtn = Ui.button(act, "Clear", false, false);
         clearBtn.setOnClickListener(v -> {
             int idx = act.selectedBot();
@@ -75,22 +74,22 @@ public class DebugScreen extends LinearLayout {
             refresh();
             act.toast("Debug log cleared");
         });
-        actions.addView(clearBtn, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        actions.addView(clearBtn, Ui.lp(0, Ui.dp(32), 1f));
         TextView saveBtn = Ui.button(act, "Save", false, false);
         saveBtn.setOnClickListener(v -> saveLog());
-        LinearLayout.LayoutParams saveLp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        saveLp.leftMargin = Ui.dp(6);
+        LinearLayout.LayoutParams saveLp = Ui.lp(0, Ui.dp(32), 1f);
+        saveLp.leftMargin = Ui.dp(8);
         actions.addView(saveBtn, saveLp);
         addView(actions, actLp);
 
         scroller = new ScrollView(act);
         scroller.setVerticalScrollBarEnabled(false);
-        logView = Ui.text(act, "Debug log empty.", 10.5f, Ui.TEXT_SECONDARY, false);
+        logView = Ui.text(act, "Debug log empty.", 11f, Ui.TEXT_SECONDARY, false);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setLineSpacing(Ui.dp(2), 1f);
         logView.setTextIsSelectable(true);
-        logView.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
-        logView.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER, 1f));
+        logView.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        logView.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
         scroller.addView(logView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -103,9 +102,9 @@ public class DebugScreen extends LinearLayout {
     }
 
     private TextView catButton(int bit) {
-        TextView b = Ui.text(act, CATS[bit], 9.5f, Ui.TEXT_SECONDARY, true);
+        TextView b = Ui.text(act, CATS[bit], 10f, Ui.TEXT_SECONDARY, true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(Ui.dp(4), Ui.dp(7), Ui.dp(4), Ui.dp(7));
+        b.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(8));
         b.setClickable(true);
         b.setFocusable(true);
         b.setOnClickListener(v -> toggleCat(bit));
@@ -133,8 +132,8 @@ public class DebugScreen extends LinearLayout {
             if (b == null) continue;
             boolean on = (mask & (1 << i)) != 0;
             b.setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
-            if (on) b.setBackground(Ui.shape(Ui.ACCENT_DEEP, 6f, Ui.ACCENT, 1f));
-            else b.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER, 1f));
+            if (on) b.setBackground(Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f));
+            else b.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
         }
     }
 

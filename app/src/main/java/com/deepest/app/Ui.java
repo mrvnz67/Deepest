@@ -27,25 +27,30 @@ import android.view.inputmethod.InputMethodManager;
 public final class Ui {
     private Ui() {}
 
-    public static final int BG = 0xFF0B0C10;
-    public static final int PANEL = 0xFF10121A;
-    public static final int PANEL2 = 0xFF0D0F16;
-    public static final int HOVER = 0xFF171A24;
-    public static final int INSET = 0xFF07080A;
-    public static final int BORDER = 0xFF1E2230;
-    public static final int BORDER_SOFT = 0xFF2C3346;
-    public static final int ROW_ACTIVE = 0xFF1C1536;
-    public static final int ACCENT = 0xFF6B4DB8;
-    public static final int ACCENT_SOFT = 0xFF8F73CF;
-    public static final int ACCENT_DEEP = 0xFF33206B;
-    public static final int TEXT = 0xFFF8FAFD;
-    public static final int TEXT_SECONDARY = 0xFFC2C9DB;
-    public static final int MUTED = 0xFF99A3B8;
-    public static final int SUCCESS = 0xFF38A866;
-    public static final int WARN = 0xFFFABB59;
-    public static final int DANGER = 0xFFE0515C;
+    public static final int BG = 0xFF05080D;
+    public static final int PANEL = 0xFF0A1019;
+    public static final int PANEL2 = 0xFF070B12;
+    public static final int HOVER = 0xFF0F1824;
+    public static final int INSET = 0xFF03060A;
+    public static final int BORDER = 0xFF111B27;
+    public static final int BORDER_SOFT = 0xFF1C2C3F;
+    public static final int ROW_ACTIVE = 0xFF0D2237;
+    public static final int ACCENT = 0xFF2F6F9E;
+    public static final int ACCENT_SOFT = 0xFF6A9CC4;
+    public static final int ACCENT_DEEP = 0xFF0C2638;
+    public static final int TEXT = 0xFFE6EBF0;
+    public static final int TEXT_SECONDARY = 0xFFA8B4C0;
+    public static final int MUTED = 0xFF6F7D8C;
+    public static final int SUCCESS = 0xFF3F8F6E;
+    public static final int WARN = 0xFFB38A3E;
+    public static final int DANGER = 0xFFB5545B;
 
     private static final float UI_SCALE = 0.86f;
+    private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
+    public static Typeface medium() {
+        return MEDIUM;
+    }
     private static float density = 0f;
     private static int screenWdp = 900;
     private static int screenHdp = 420;
@@ -108,7 +113,7 @@ public final class Ui {
     public static GradientDrawable shape(int fill, float radiusDp, int strokeColor, float strokeDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        float r = Math.max(0f, Math.min(radiusDp, 2f));
+        float r = Math.max(0f, Math.min(radiusDp, 24f));
         g.setCornerRadius(dp(r));
         if (strokeDp > 0f) g.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
         return g;
@@ -170,7 +175,8 @@ public final class Ui {
         t.setText(s);
         t.setTextSize(sp * UI_SCALE);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(bold ? MEDIUM : Typeface.DEFAULT);
+        t.setFontFeatureSettings("tnum");
         t.setIncludeFontPadding(false);
         return t;
     }
@@ -190,9 +196,8 @@ public final class Ui {
     }
 
     public static TextView section(Context c, String s) {
-        TextView t = text(c, s.toUpperCase(), 10f, MUTED, true);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(0, dp(2), 0, dp(3));
+        TextView t = text(c, s, 11f, MUTED, true);
+        t.setPadding(0, dp(2), 0, dp(4));
         return t;
     }
 
@@ -206,23 +211,23 @@ public final class Ui {
     public static TextView button(Context c, String label, boolean accent, boolean danger) {
         int base, pressed, stroke;
         if (danger) {
-            base = 0xFF3D171C;
-            pressed = 0xFF5E2229;
-            stroke = 0xFFB8444D;
+            base = 0xFF2A1418;
+            pressed = 0xFF3E1C22;
+            stroke = 0xFF6B3036;
         } else if (accent) {
             base = ACCENT_DEEP;
-            pressed = 0xFF452B8A;
+            pressed = 0xFF12364E;
             stroke = ACCENT;
         } else {
-            base = 0xFF14161F;
+            base = 0xFF0C131D;
             pressed = HOVER;
             stroke = BORDER_SOFT;
         }
-        TextView b = text(c, label, 12f, TEXT, true);
+        TextView b = text(c, label, 12f, accent ? 0xFFD6E8F2 : TEXT, true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
         b.setMinHeight(dp(32));
-        b.setBackground(pressable(base, pressed, 6f, stroke, 1f));
+        b.setBackground(pressable(base, pressed, 8f, stroke, 1f));
         b.setClickable(true);
         b.setFocusable(true);
         return b;
@@ -244,13 +249,13 @@ public final class Ui {
     public static EditText input(Context c, String hintText) {
         EditText e = new EditText(c);
         e.setHint(hintText);
-        e.setHintTextColor(0xFF6C7690);
+        e.setHintTextColor(0xFF556575);
         e.setTextColor(TEXT);
         e.setTextSize(13f * UI_SCALE);
         e.setSingleLine(true);
         e.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        e.setBackground(shape(INSET, 5f, BORDER_SOFT, 1f));
-        e.setPadding(dp(9), dp(6), dp(9), dp(6));
+        e.setBackground(shape(INSET, 8f, BORDER_SOFT, 1f));
+        e.setPadding(dp(10), dp(6), dp(10), dp(6));
         e.setMinHeight(dp(32));
         e.setSelectAllOnFocus(false);
         bindIme(e);
@@ -327,8 +332,8 @@ public final class Ui {
                 new int[]{android.R.attr.state_checked},
                 new int[]{}
         };
-        ColorStateList thumb = new ColorStateList(states, new int[]{ACCENT_SOFT, 0xFF7A8299});
-        ColorStateList track = new ColorStateList(states, new int[]{ACCENT_DEEP, 0xFF1A1D27});
+        ColorStateList thumb = new ColorStateList(states, new int[]{ACCENT_SOFT, 0xFF5C6B7E});
+        ColorStateList track = new ColorStateList(states, new int[]{ACCENT_DEEP, 0xFF101B28});
         sw.setThumbTintList(thumb);
         sw.setTrackTintList(track);
         sw.setPadding(0, 0, 0, 0);
@@ -337,6 +342,7 @@ public final class Ui {
 
     public static LinearLayout toggleRow(Context c, String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
         LinearLayout r = row(c);
+        r.setPadding(0, dp(3), 0, dp(3));
         TextView l = label(c, label, TEXT_SECONDARY, 13f);
         r.addView(l, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch sw = switchView(c, checked);
@@ -347,8 +353,8 @@ public final class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout card = col(c);
-        card.setBackground(shape(PANEL, 10f, BORDER, 1f));
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(shape(PANEL, 12f, BORDER, 1f));
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
         return card;
     }
 
@@ -374,7 +380,7 @@ public final class Ui {
         sb.setProgress(Math.max(0, Math.min(range, value - min)));
         sb.setProgressTintList(ColorStateList.valueOf(ACCENT_SOFT));
         sb.setThumbTintList(ColorStateList.valueOf(ACCENT_SOFT));
-        sb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF232838));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF152333));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 onChange.set(min + progress);
@@ -416,7 +422,7 @@ public final class Ui {
         if (title != null && !title.isEmpty()) {
             LinearLayout head = row(act);
             head.setPadding(dp(16), dp(12), dp(16), dp(4));
-            head.addView(bold(act, title, ACCENT_SOFT, 15f));
+            head.addView(bold(act, title, TEXT, 15f));
             b.setCustomTitle(head);
         }
         if (content != null) {
@@ -428,7 +434,7 @@ public final class Ui {
         d.setOnShowListener(dialogInterface -> {
             Window w = d.getWindow();
             if (w != null) {
-                w.setBackgroundDrawable(shape(PANEL, 12f, BORDER_SOFT, 1f));
+                w.setBackgroundDrawable(shape(PANEL, 14f, BORDER_SOFT, 1f));
                 int wpx = Math.min(dp(560), (int) (act.getResources().getDisplayMetrics().widthPixels * 0.92f));
                 w.setLayout(wpx, ViewGroup.LayoutParams.WRAP_CONTENT);
                 w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -438,9 +444,10 @@ public final class Ui {
     }
 
     public static TextView chip(Context c, String s, int color) {
-        TextView t = text(c, s, 11f, color, true);
-        t.setPadding(dp(8), dp(3), dp(8), dp(3));
-        t.setBackground(shape(0xFF12141D, 20f, BORDER, 1f));
+        TextView t = text(c, s, 10.5f, color, true);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        t.setBackground(shape(PANEL2, 6f, BORDER, 1f));
         return t;
     }
 }

@@ -43,13 +43,13 @@ public class BotAddDialog {
         message.setPadding(0, Ui.dp(2), 0, Ui.dp(6));
 
         LinearLayout modeRow = Ui.row(act);
-        String[] modes = {"Google Token", "GrowID", "Custom"};
+        String[] modes = {"Google token", "GrowID", "Custom"};
         TextView[] modeBtns = new TextView[3];
         for (int i = 0; i < 3; ++i) {
             final int m = i;
             modeBtns[i] = Ui.button(act, modes[i], i == 0, false);
-            LinearLayout.LayoutParams mlp = Ui.lp(0, Ui.dp(30), 1f);
-            if (i > 0) mlp.leftMargin = Ui.dp(6);
+            LinearLayout.LayoutParams mlp = Ui.lp(0, Ui.dp(32), 1f);
+            if (i > 0) mlp.leftMargin = Ui.dp(8);
             modeBtns[i].setOnClickListener(v -> {
                 mode = m;
                 for (int k = 0; k < 3; ++k) styleModeBtn(modeBtns[k], k == mode);
@@ -68,7 +68,7 @@ public class BotAddDialog {
         content.addView(spaceY(4));
 
         LinearLayout bottom = Ui.row(act);
-        TextView loadBtn = Ui.button(act, "Load Bot", false, false);
+        TextView loadBtn = Ui.button(act, "Load bot", false, false);
         loadBtn.setOnClickListener(v -> loadBots());
         bottom.addView(loadBtn, Ui.lp(0, Ui.dp(32), 1f));
         TextView closeBtn = Ui.button(act, "Close", false, false);
@@ -82,7 +82,7 @@ public class BotAddDialog {
 
         rebuildForm();
         ScrollView sv = Ui.scroll(act, content);
-        dialog = act.showDialog("Add Bot Account", sv);
+        dialog = act.showDialog("Add bot", sv);
         dialog.setOnDismissListener(d -> act.cancelGoogleLogin());
     }
 
@@ -93,8 +93,8 @@ public class BotAddDialog {
     }
 
     private void styleModeBtn(TextView b, boolean active) {
-        b.setBackground(Ui.pressable(active ? Ui.ACCENT_DEEP : 0xFF14161F,
-                active ? 0xFF452B8A : Ui.HOVER, 2f, active ? Ui.ACCENT : Ui.BORDER_SOFT, 1f));
+        b.setBackground(Ui.pressable(active ? Ui.ROW_ACTIVE : 0xFF0C131D,
+                active ? Ui.HOVER : Ui.HOVER, 8f, active ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
         b.setTextColor(active ? Ui.TEXT : Ui.TEXT_SECONDARY);
     }
 
@@ -111,7 +111,7 @@ public class BotAddDialog {
             form.addView(Ui.fieldRow(act, "Token", token, labelW), Ui.matchWidth());
             form.addView(spaceY(6));
             LinearLayout row1 = Ui.row(act);
-            TextView paste = Ui.button(act, "Paste Clipboard", false, false);
+            TextView paste = Ui.button(act, "Paste clipboard", false, false);
             paste.setOnClickListener(v -> {
                 String clip = readClipboard();
                 if (clip.isEmpty() || token == null) return;
@@ -123,10 +123,10 @@ public class BotAddDialog {
                     token.setText(clip);
                 }
             });
-            row1.addView(paste, Ui.lp(0, Ui.dp(30), 1f));
-            TextView openLogin = Ui.button(act, "Open Google Login", false, false);
-            LinearLayout.LayoutParams olp = Ui.lp(0, Ui.dp(30), 1f);
-            olp.leftMargin = Ui.dp(6);
+            row1.addView(paste, Ui.lp(0, Ui.dp(32), 1f));
+            TextView openLogin = Ui.button(act, "Open Google login", false, false);
+            LinearLayout.LayoutParams olp = Ui.lp(0, Ui.dp(32), 1f);
+            olp.leftMargin = Ui.dp(8);
             openLogin.setOnClickListener(v -> {
                 setMessage("Preparing Google login...", false);
                 act.startGoogleLogin(new MainActivity.GoogleLoginCallback() {
@@ -142,7 +142,7 @@ public class BotAddDialog {
             row1.addView(openLogin, olp);
             form.addView(row1, Ui.matchWidth());
             form.addView(spaceY(6));
-            TextView addGoogle = Ui.button(act, "Add Google Bot", true, false);
+            TextView addGoogle = Ui.button(act, "Add Google bot", true, false);
             addGoogle.setOnClickListener(v -> submit());
             form.addView(addGoogle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
         } else if (mode == 1) {
@@ -153,7 +153,7 @@ public class BotAddDialog {
             form.addView(spaceY(6));
             form.addView(Ui.fieldRow(act, "Password", pass, labelW), Ui.matchWidth());
             form.addView(spaceY(6));
-            TextView addGrow = Ui.button(act, "Add GrowID Bot", true, false);
+            TextView addGrow = Ui.button(act, "Add GrowID bot", true, false);
             addGrow.setOnClickListener(v -> submit());
             form.addView(addGrow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
         } else {
@@ -196,7 +196,7 @@ public class BotAddDialog {
             platRow.addView(customToken, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             form.addView(platRow, Ui.matchWidth());
             form.addView(spaceY(6));
-            TextView addCustom = Ui.button(act, "Add Custom Bot", true, false);
+            TextView addCustom = Ui.button(act, "Add custom bot", true, false);
             addCustom.setOnClickListener(v -> submit());
             form.addView(addCustom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
         }

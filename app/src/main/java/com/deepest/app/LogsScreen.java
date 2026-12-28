@@ -19,24 +19,23 @@ public class LogsScreen extends LinearLayout {
         this.act = act;
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.PANEL2);
-        setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
-        TextView title = Ui.bold(act, "LOGS", Ui.MUTED, 10f);
-        title.setLetterSpacing(0.08f);
+        TextView title = Ui.bold(act, "Logs", Ui.MUTED, 11f);
         addView(title, Ui.matchWidth());
 
         scroller = new ScrollView(act);
         scroller.setVerticalScrollBarEnabled(false);
-        logView = Ui.text(act, "No log entries yet.", 11f, Ui.TEXT_SECONDARY, false);
+        logView = Ui.text(act, "No log entries yet.", 11.5f, Ui.TEXT_SECONDARY, false);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setLineSpacing(Ui.dp(2), 1f);
         logView.setTextIsSelectable(true);
-        logView.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
-        logView.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER, 1f));
+        logView.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        logView.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
         scroller.addView(logView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        slp.topMargin = Ui.dp(6);
+        slp.topMargin = Ui.dp(8);
         addView(scroller, slp);
     }
 

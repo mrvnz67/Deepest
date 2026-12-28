@@ -638,6 +638,13 @@ bool TileNeedsExtra(std::uint16_t fg)
     return t == "lock" || t == "door" || t == "vending" || t == "displayblock";
 }
 
+bool IsVendTileId(int fg)
+{
+    di::ItemInfoFull info{};
+    if (fg <= 0 || !di::ItemDbInfo(static_cast<uint32_t>(fg), &info)) return false;
+    return Lower(di::ItemDbTypeName(info.Type)) == "vending";
+}
+
 bool SkipTileString(const std::uint8_t* data, std::size_t len, std::size_t& o)
 {
     if (o + 2 > len) return false;
@@ -823,6 +830,19 @@ bool ParseTileExtraInfo(const std::uint8_t* data, std::size_t len, std::size_t& 
         info.flags = info.fruitCount;
         info.ready = TreeInfoReady(fg, info.growth);
         o += 5;
+        return true;
+    }
+    if (t == 24) {
+        o++;
+        if (o + 8 > len) return false;
+        std::uint32_t itemId = 0;
+        std::int32_t price = 0;
+        std::memcpy(&itemId, data + o, 4);
+        std::memcpy(&price, data + o + 4, 4);
+        info.type = 24;
+        info.itemId = static_cast<int>(itemId);
+        info.itemPrice = static_cast<int>(price);
+        o += 8;
         return true;
     }
     if (!SkipTileExtra(data, len, o, fg, version)) return false;
@@ -1285,6 +1305,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int mvGuardSteps = 0;
         int mvWarpTries = 0;
         bool mvDropSent = false;
+        bool mvVendUnavailable = false;
         int mvGoalX = -1;
         int mvGoalY = -1;
         std::unordered_map<std::uint32_t, std::uint64_t> mvSkipDrop;
@@ -2807,7 +2828,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     runtime.pendingDialog = BotPendingDialog::None;
                                 }
                             }
-                            if (extDropGuardSteps < 8 && rotGuardStep(cfg.moveDropHorizontal)) {
+                            if (extDropGuardSteps < 8 && rotGuardStep(cfg.moveDropMode == 1)) {
                                 ++extDropGuardSteps;
                                 extDropSent = false;
                                 extDropTries = 0;
@@ -5559,6 +5580,36 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         reply = "action|dialog_return\ndialog_name|acceptaccess\n";
                                         std::lock_guard<std::mutex> lk(runtime.mu);
                                         runtime.pendingDialog = BotPendingDialog::None;
+                                    } else if (kind == BotPendingDialog::Vend &&
+                                               low.find("vending") != std::string::npos) {
+                                        reply = "action|dialog_return\ndialog_name|vending\n";
+                                        std::size_t lp = 0;
+                                        while (lp < markup.size()) {
+                                            std::size_t le = markup.find('\n', lp);
+                                            if (le == std::string::npos) le = markup.size();
+                                            std::string line = markup.substr(lp, le - lp);
+                                            if (line.rfind("embed_data|", 0) == 0) {
+                                                auto parts = SplitPipeValues(line);
+                                                if (parts.size() >= 3) reply += parts[1] + "|" + parts[2] + "|\n";
+                                            }
+                                            if (le == markup.size()) break;
+                                            lp = le + 1;
+                                        }
+                                        if (low.find("addstock") != std::string::npos) {
+                                            reply += "buttonClicked|addstock\n";
+                                        } else if (low.find("stockitem") != std::string::npos && itemId != 0) {
+                                            reply += "stockitem|" + std::to_string(itemId) + "|\n";
+                                        } else {
+                                            reply.clear();
+                                        }
+                                        std::lock_guard<std::mutex> lk(runtime.mu);
+                                        runtime.pendingDialog = BotPendingDialog::None;
+                                        if (!reply.empty()) {
+                                            runtime.Log("Vending dialog reply item=" + std::to_string(itemId));
+                                        } else {
+                                            runtime.Log("Vending dialog cannot accept item=" +
+                                                        std::to_string(itemId));
+                                        }
                                     }
                                     if (!reply.empty()) runtime.QueueText(2, reply);
                                 } else if (fn == "OnTextOverlay") {
@@ -5852,6 +5903,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             mvDropTries = 0;
                             mvGuardSteps = 0;
                             mvWarpTries = 0;
+                            mvVendUnavailable = false;
                             mvSkipDrop.clear();
                             mvCollectNetId = 0;
                             mvCollectSince = 0;
@@ -5872,6 +5924,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             mvDropTries = 0;
                             mvGuardSteps = 0;
                             mvWarpTries = 0;
+                            mvVendUnavailable = false;
                             mvSkipDrop.clear();
                             mvCollectNetId = 0;
                             mvCollectSince = 0;
@@ -5887,7 +5940,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         return;
                     }
 
-                    const std::string key = std::to_string(cfg.moveItemId) + "|" + inWorldCfg + "|" + outWorldCfg;
+                    const std::string key = std::to_string(cfg.moveItemId) + "|" + inWorldCfg + "|" +
+                                            outWorldCfg + "|" + std::to_string(cfg.moveDropMode);
                     auto mvLog = [&](const std::string& msg) { runtime.Log("Move: " + msg); };
                     auto mvInTarget = [&](const std::string& target, bool requireMap) -> bool {
                         std::string world, id;
@@ -5908,6 +5962,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         mvDropTries = 0;
                         mvGuardSteps = 0;
                         mvNoDropSince = 0;
+                        mvVendUnavailable = false;
                         mvCollectNetId = 0;
                         mvCollectSince = 0;
                         mvPhaseAt = now;
@@ -5928,6 +5983,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         mvGuardSteps = 0;
                         mvWarpTries = 0;
                         mvNoDropSince = 0;
+                        mvVendUnavailable = false;
                         mvSkipDrop.clear();
                         mvCollectNetId = 0;
                         mvCollectSince = 0;
@@ -6230,6 +6286,115 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 mvBeginWarp(inWorldCfg, MvPhase::Collect, "delivery complete");
                                 return;
                             }
+                            if (cfg.moveDropMode == 2 && !mvVendUnavailable) {
+                                struct VendCand { int x; int y; long long rank; };
+                                std::vector<VendCand> vc;
+                                for (int y = 0; y < worldH; ++y) {
+                                    for (int x = 0; x < worldW; ++x) {
+                                        if (!IsVendTileId(getLocalTileId(x, y))) continue;
+                                        std::size_t idx = static_cast<std::size_t>(y) * worldW + x;
+                                        auto eit = tileExtras.find(static_cast<int>(idx));
+                                        int storedItem = (eit != tileExtras.end() && eit->second.type == 24)
+                                                             ? eit->second.itemId : 0;
+                                        if (storedItem != 0 && storedItem != itemId) continue;
+                                        long long rank = (storedItem == itemId ? 0 : 1000000LL) +
+                                                         std::abs(x - localTileX) + std::abs(y - localTileY);
+                                        vc.push_back({x, y, rank});
+                                    }
+                                }
+                                std::sort(vc.begin(), vc.end(), [](const VendCand& a, const VendCand& b) {
+                                    return a.rank < b.rank;
+                                });
+                                int vendX = -1, vendY = -1;
+                                std::vector<std::pair<int, int>> toVend;
+                                for (const auto& c : vc) {
+                                    if (c.x == localTileX && c.y == localTileY) {
+                                        vendX = c.x; vendY = c.y;
+                                        toVend.clear();
+                                        break;
+                                    }
+                                    std::vector<std::pair<int, int>> route;
+                                    if (rotFindRoute(c.x, c.y, route) && !route.empty()) {
+                                        vendX = c.x; vendY = c.y;
+                                        toVend = std::move(route);
+                                        break;
+                                    }
+                                }
+                                if (vendX < 0) {
+                                    mvVendUnavailable = true;
+                                    mvLog("no usable vending machine in output, dropping on ground");
+                                } else if (localTileX != vendX || localTileY != vendY) {
+                                    if (now < mvNextMs) return;
+                                    if (mvGoalX != vendX || mvGoalY != vendY || mvRoute.empty()) {
+                                        mvRoute.assign(toVend.begin(), toVend.end());
+                                        mvGoalX = vendX;
+                                        mvGoalY = vendY;
+                                        mvSteps = 0;
+                                    }
+                                    if (mvRoute.empty() || ++mvSteps > 600) {
+                                        clearWalk();
+                                        mvVendUnavailable = true;
+                                        mvLog("cannot reach vending machine, dropping on ground");
+                                    } else {
+                                        auto step = mvRoute.front();
+                                        mvRoute.pop_front();
+                                        rotSendStateStep(step.first, step.second, step.first < localTileX);
+                                        int delay = std::clamp(cfg.moveStepDelayMs, 50, 1000) +
+                                                    static_cast<int>(rand() % 31);
+                                        mvNextMs = now + static_cast<std::uint64_t>(delay);
+                                        mvNextAt = now + 10;
+                                        return;
+                                    }
+                                } else {
+                                    clearWalk();
+                                    if (dialogBusy()) {
+                                        mvNextAt = now + 100;
+                                        return;
+                                    }
+                                    if (!mvDropSent) {
+                                        if (mvDropTries >= 3) {
+                                            mvLog("vend failed after 3 tries item=" + std::to_string(itemId));
+                                            mvBeginWarp(inWorldCfg, MvPhase::Collect, "vend failed -> input");
+                                            return;
+                                        }
+                                        {
+                                            std::lock_guard<std::mutex> lk(runtime.mu);
+                                            runtime.pendingDialog = BotPendingDialog::Vend;
+                                            runtime.pendingItemId = static_cast<std::uint32_t>(itemId);
+                                            runtime.pendingCount = 1;
+                                        }
+                                        GameUpdatePacket wp{};
+                                        wp.packetType = static_cast<std::uint8_t>(GamePacketType::TileChangeRequest);
+                                        wp.netId = 0xFFFFFFFFu;
+                                        wp.value = 32;
+                                        wp.vectorX = posPx;
+                                        wp.vectorY = posPy;
+                                        wp.intX = vendX;
+                                        wp.intY = vendY;
+                                        sendGame(wp);
+                                        mvDropSent = true;
+                                        mvDropSentAt = now;
+                                        ++mvDropTries;
+                                        mvNextAt = now + 300;
+                                        mvLog("vend wrench at (" + std::to_string(vendX) + "," +
+                                              std::to_string(vendY) + ") item=" + std::to_string(itemId));
+                                        return;
+                                    }
+                                    if (now - mvDropSentAt > 2500) {
+                                        {
+                                            std::lock_guard<std::mutex> lk(runtime.mu);
+                                            if (runtime.pendingDialog == BotPendingDialog::Vend) {
+                                                runtime.pendingDialog = BotPendingDialog::None;
+                                            }
+                                        }
+                                        mvDropSent = false;
+                                        mvNextAt = now + 200;
+                                        return;
+                                    }
+                                    mvNextAt = now + 100;
+                                    return;
+                                }
+                            }
                             if (mvDropSent && dropBlockedAt > mvDropSentAt) {
                                 dropBlockedAt = 0;
                                 {
@@ -6239,7 +6404,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         runtime.pendingDialog = BotPendingDialog::None;
                                     }
                                 }
-                                if (mvGuardSteps < 8 && rotGuardStep(cfg.moveDropHorizontal)) {
+                                if (mvGuardSteps < 8 && rotGuardStep(cfg.moveDropMode == 1)) {
                                     ++mvGuardSteps;
                                     mvDropSent = false;
                                     mvDropTries = 0;
@@ -6350,8 +6515,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 };
 
                 auto bfIdTick = [&](const BotAutomationConfig& cfg, std::uint64_t now) {
-                    static const std::string kDefaultWordlist =
-                        "https://raw.githubusercontent.com/burnism666/wordlist/refs/heads/main/wordlist.txt";
+                    static const std::string kDefaultWordlist = OBF(
+                        "https://raw.githubusercontent.com/burnism666/wordlist/refs/heads/main/wordlist.txt");
                     std::string key = cfg.bfIdWorld + "|" + cfg.bfIdWebhook + "|" + cfg.bfIdWordlist;
                     if (!bf.initialized || bf.key != key) {
                         bf = BfIdState{};

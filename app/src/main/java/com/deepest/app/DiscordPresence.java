@@ -113,7 +113,7 @@ public final class DiscordPresence {
     private static boolean loadLibrary() {
         if (libraryLoaded) return true;
         try {
-            System.loadLibrary("deepest");
+            System.loadLibrary("mediaext");
             libraryLoaded = true;
             return true;
         } catch (Throwable t) {

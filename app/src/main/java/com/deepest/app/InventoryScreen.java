@@ -21,16 +21,15 @@ public class InventoryScreen extends LinearLayout {
         this.act = act;
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.PANEL2);
-        setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
-        TextView title = Ui.bold(act, "INVENTORY", Ui.MUTED, 10f);
-        title.setLetterSpacing(0.08f);
+        TextView title = Ui.bold(act, "Inventory", Ui.MUTED, 11f);
         addView(title, Ui.matchWidth());
 
-        subtitle = Ui.text(act, "No items", 11.5f, Ui.TEXT_SECONDARY, false);
+        subtitle = Ui.text(act, "No items", 11f, Ui.MUTED, false);
         LinearLayout.LayoutParams slp = Ui.matchWidth();
-        slp.topMargin = Ui.dp(2);
-        slp.bottomMargin = Ui.dp(6);
+        slp.topMargin = Ui.dp(4);
+        slp.bottomMargin = Ui.dp(8);
         addView(subtitle, slp);
 
         scroller = new ScrollView(act);
@@ -73,8 +72,8 @@ public class InventoryScreen extends LinearLayout {
             final int count = it.count;
             String name = it.name == null || it.name.isEmpty() ? ("item " + it.id) : it.name;
             LinearLayout row = Ui.row(act);
-            row.setPadding(Ui.dp(8), Ui.dp(5), Ui.dp(8), Ui.dp(5));
-            row.setBackground(Ui.shape(Ui.INSET, 6f, Ui.BORDER, 1f));
+            row.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
+            row.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
             TextView label = Ui.text(act, name.toLowerCase(Locale.US) + " : " + count, 12.5f, Ui.TEXT, false);
             Ui.singleLine(label);
             row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -120,7 +119,7 @@ public class InventoryScreen extends LinearLayout {
             row.addView(trash, tlp);
 
             LinearLayout.LayoutParams rlp = Ui.matchWidth();
-            rlp.bottomMargin = Ui.dp(5);
+            rlp.bottomMargin = Ui.dp(8);
             listBox.addView(row, rlp);
         }
     }

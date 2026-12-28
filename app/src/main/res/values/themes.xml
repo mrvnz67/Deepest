@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B0C10</item>
-        <item name="android:colorBackground">#0B0C10</item>
-        <item name="android:colorPrimary">#6B4DB8</item>
-        <item name="android:colorPrimaryDark">#0B0C10</item>
-        <item name="android:colorAccent">#8F73CF</item>
-        <item name="android:textColorPrimary">#F8FAFD</item>
-        <item name="android:textColorSecondary">#C2C9DB</item>
-        <item name="android:textColorHint">#6C7690</item>
-        <item name="android:statusBarColor">#0B0C10</item>
-        <item name="android:navigationBarColor">#0B0C10</item>
+        <item name="android:windowBackground">#05080D</item>
+        <item name="android:colorBackground">#05080D</item>
+        <item name="android:colorPrimary">#2F6F9E</item>
+        <item name="android:colorPrimaryDark">#05080D</item>
+        <item name="android:colorAccent">#6A9CC4</item>
+        <item name="android:textColorPrimary">#E6EBF0</item>
+        <item name="android:textColorSecondary">#A8B4C0</item>
+        <item name="android:textColorHint">#556575</item>
+        <item name="android:statusBarColor">#05080D</item>
+        <item name="android:navigationBarColor">#05080D</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:editTextColor">#F8FAFD</item>
-        <item name="android:colorControlActivated">#8F73CF</item>
-        <item name="android:colorControlNormal">#99A3B8</item>
+        <item name="android:editTextColor">#E6EBF0</item>
+        <item name="android:colorControlActivated">#6A9CC4</item>
+        <item name="android:colorControlNormal">#6F7D8C</item>
         <item name="android:alertDialogTheme">@style/DeepDialogTheme</item>
     </style>
 
     <style name="DeepDialogTheme" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/bg_dialog</item>
-        <item name="android:colorAccent">#8F73CF</item>
-        <item name="android:colorPrimary">#6B4DB8</item>
-        <item name="android:textColorPrimary">#F8FAFD</item>
-        <item name="android:textColorSecondary">#C2C9DB</item>
-        <item name="android:textColorHint">#6C7690</item>
+        <item name="android:colorAccent">#6A9CC4</item>
+        <item name="android:colorPrimary">#2F6F9E</item>
+        <item name="android:textColorPrimary">#E6EBF0</item>
+        <item name="android:textColorSecondary">#A8B4C0</item>
+        <item name="android:textColorHint">#556575</item>
     </style>
 </resources>

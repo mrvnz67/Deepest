@@ -3,6 +3,7 @@
 
 #include "gt_protocol.hpp"
 #include "mini_json.hpp"
+#include "obf.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -21,24 +22,30 @@ std::string NormalizeWorldName(const std::string& input) {
 
 namespace {
 
-constexpr const char* kMacUA =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
-constexpr const char* kUbiUA = "UbiServices_SDK_2022.Release.9_PC64_ansi_static";
-constexpr const char* kValKey = "40db4045f2d8c572efe8c4a060605726";
-constexpr const char* kLoginOrigin = "https://login.growtopiagame.com";
-constexpr const char* kValidateUrl = "https://login.growtopiagame.com/player/growid/login/validate";
-constexpr const char* kCheckTokenUrl =
-    "https://login.growtopiagame.com/player/growid/checktoken?valKey="
-    "40db4045f2d8c572efe8c4a060605726";
-constexpr const char* kLoginHost = "login.growtopiagame.com";
+const std::string kMacUA =
+    OBF("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)");
+const std::string kDesktopUA =
+    OBF("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 "
+        "Safari/537.36 Edg/128.0.0.0");
+const std::string kUbiUA = OBF("UbiServices_SDK_2022.Release.9_PC64_ansi_static");
+const std::string kValKey = OBF("40db4045f2d8c572efe8c4a060605726");
+const std::string kLoginOrigin = OBF("https://login.growtopiagame.com");
+const std::string kValidateUrl = OBF("https://login.growtopiagame.com/player/growid/login/validate");
+const std::string kCheckTokenUrl = OBF(
+    "https://login.growtopiagame.com/player/growid/checktoken?valKey=40db4045f2d8c572efe8c4a060605726");
+const std::string kLoginHost = OBF("login.growtopiagame.com");
+const std::string kSchemeHttps = OBF("https://");
+const std::string kSchemeHttp = OBF("http://");
+const std::string kServerDataPath = OBF("/growtopia/server_data.php");
+const std::string kDashboardPath = OBF("/player/login/dashboard?valKey=");
 
 bool StopRequested(const std::atomic<bool>* stop) {
     return stop && stop->load();
 }
 
 std::string StripSchemeHost(std::string host) {
-    if (host.rfind("https://", 0) == 0) host.erase(0, 8);
-    else if (host.rfind("http://", 0) == 0) host.erase(0, 7);
+    if (host.rfind(kSchemeHttps, 0) == 0) host.erase(0, 8);
+    else if (host.rfind(kSchemeHttp, 0) == 0) host.erase(0, 7);
     std::size_t slash = host.find('/');
     if (slash != std::string::npos) host.erase(slash);
     while (!host.empty() && host.back() == '/') host.pop_back();
@@ -104,10 +111,10 @@ std::string TagAttr(const std::string& tag, const std::string& attr) {
 std::string NormalizeHref(const std::string& hrefIn, const std::string& loginHost) {
     std::string href = Trim(hrefIn);
     if (href.empty()) return {};
-    if (href.rfind("https://", 0) == 0 || href.rfind("http://", 0) == 0) return href;
+    if (href.rfind(kSchemeHttps, 0) == 0 || href.rfind(kSchemeHttp, 0) == 0) return href;
     if (href.rfind("//", 0) == 0) return "https:" + href;
-    if (href.front() == '/') return "https://" + loginHost + href;
-    return "https://" + loginHost + "/" + href;
+    if (href.front() == '/') return kSchemeHttps + loginHost + href;
+    return kSchemeHttps + loginHost + "/" + href;
 }
 
 std::string ExtractHtmlRedirect(const std::string& html, const std::string& loginHost) {
@@ -142,7 +149,7 @@ std::string ExtractHtmlRedirect(const std::string& html, const std::string& logi
         std::string tag = html.substr(a, end - a + 1);
         std::string href = TagAttr(tag, "href");
         if (href.find("/steam/redirect") != std::string::npos ||
-            href.find("/player/login/dashboard") != std::string::npos) {
+            href.find(OBF("/player/login/dashboard")) != std::string::npos) {
             return NormalizeHref(href, loginHost);
         }
         pos = end + 1;
@@ -269,7 +276,7 @@ bool IsMac(const std::string& m) {
 
 std::string BuildGoogleDashboardBody(const std::string& meta, std::string& rid, std::string& wk,
                                      std::string& mac) {
-    static constexpr const char* kGoogleKLV = "d5b6a4db4c447f27ea82d5b1f88bee159346933659f635be5fe0b028c53408af";
+    const std::string kGoogleKLV = OBF("d5b6a4db4c447f27ea82d5b1f88bee159346933659f635be5fe0b028c53408af");
     rid = "D50B04D059FE95BAAE390570F7866AD4";
     wk = RandomHex(32);
     mac = RandomMac();
@@ -361,7 +368,7 @@ bool FetchServerData(HttpClient& client, ServerData& out, std::string& err, cons
             err = "stopped";
             return false;
         }
-        std::string url = std::string("https://") + host + "/growtopia/server_data.php";
+        std::string url = kSchemeHttps + host + kServerDataPath;
         HttpResponse resp = client.Post(url, body, headers);
         if (!resp.ok) {
             lastError = resp.error;
@@ -678,7 +685,7 @@ bool GoogleCheckToken(HttpClient& client, const std::string& refreshToken, const
         if (location.empty()) break;
         if (location.rfind("//", 0) == 0) location = "https:" + location;
         else if (location[0] == '/') location = std::string(kLoginOrigin) + location;
-        else if (location.rfind("http://", 0) != 0 && location.rfind("https://", 0) != 0) {
+        else if (location.rfind(kSchemeHttp, 0) != 0 && location.rfind(kSchemeHttps, 0) != 0) {
             location = std::string(kLoginOrigin) + "/" + location;
         }
         if (resp.status == 307 || resp.status == 308) {
@@ -751,7 +758,7 @@ bool DashboardLinks(HttpClient& client, const ServerData& server, std::string& g
         {"protocol", std::to_string(kProtocol)}, {"game_version", id.gameVersion}, {"FCMToken", ""},
         {"hash2", id.hash2}, {"platformID", "0,1,1"}, {"mac", id.mac}, {"fz", "31631978"},
         {"cbits", "0"}, {"category", "_-5100"}, {"meta", server.meta}, {"deviceVersion", "0"}, {"wk", id.wk}};
-    std::string url = "https://" + host + "/player/login/dashboard?valKey=" + kValKey;
+    std::string url = kSchemeHttps + host + kDashboardPath + kValKey;
     std::string body = PipeBody(fields);
     std::vector<std::pair<std::string, std::string>> headers = {
         {"User-Agent", kMacUA}, {"Content-Type", "application/x-www-form-urlencoded"}};
@@ -1117,11 +1124,9 @@ GoogleLoginLink GenerateGoogleLoginLink() {
     }
     std::string host = StripSchemeHost(server.loginUrl);
     if (host.empty()) host = kLoginHost;
-    std::string url = "https://" + host + "/player/login/dashboard?valKey=" + kValKey;
+    std::string url = kSchemeHttps + host + kDashboardPath + kValKey;
     std::vector<std::pair<std::string, std::string>> headers = {
-        {"User-Agent",
-         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 "
-         "Safari/537.36 Edg/128.0.0.0"},
+        {"User-Agent", kDesktopUA},
         {"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
         {"Content-Type", "application/x-www-form-urlencoded"},
     };
@@ -1191,9 +1196,6 @@ std::string FetchGoogleValidate(const std::string& urlIn, const std::string& rid
     std::string status, message, token, error;
     if (url.rfind("/", 0) == 0) url = std::string(kLoginOrigin) + url;
     url = AppendLogonParams(url, rid, wk);
-    static constexpr const char* kDesktopUA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 "
-        "Safari/537.36 Edg/128.0.0.0";
     std::vector<std::pair<std::string, std::string>> headers = {
         {"User-Agent", kDesktopUA},
         {"Accept", "application/json,text/plain,*/*"},
@@ -1201,7 +1203,7 @@ std::string FetchGoogleValidate(const std::string& urlIn, const std::string& rid
     };
     HttpClient client;
     HttpResponse resp;
-    if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+    if (url.rfind(kSchemeHttp, 0) == 0 || url.rfind(kSchemeHttps, 0) == 0) {
         for (int i = 0; i < 8; ++i) {
             resp = client.Get(url, headers);
             if (!resp.ok) {
@@ -1211,12 +1213,12 @@ std::string FetchGoogleValidate(const std::string& urlIn, const std::string& rid
             if (resp.status >= 300 && resp.status < 400) {
                 std::string loc = Trim(resp.Header("Location"));
                 if (loc.empty()) break;
-                if (loc.rfind("http://", 0) == 0 || loc.rfind("https://", 0) == 0) {
+                if (loc.rfind(kSchemeHttp, 0) == 0 || loc.rfind(kSchemeHttps, 0) == 0) {
                     url = loc;
                 } else if (loc[0] == '/') {
                     url = std::string(kLoginOrigin) + loc;
                 } else {
-                    url = "https://" + StripSchemeHost(url) + "/" + loc;
+                    url = kSchemeHttps + StripSchemeHost(url) + "/" + loc;
                 }
                 url = AppendLogonParams(url, rid, wk);
                 continue;

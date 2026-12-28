@@ -36,15 +36,15 @@ public class WorldView extends LinearLayout {
         this.act = act;
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.PANEL2);
-        setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
         canvas = new MapCanvas(act, layers);
 
         LinearLayout head = Ui.row(act);
-        TextView title = Ui.bold(act, "WORLD MAP", Ui.MUTED, 10f);
-        title.setLetterSpacing(0.08f);
+        TextView title = Ui.bold(act, "World map", Ui.MUTED, 11f);
         head.addView(title, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats = Ui.text(act, "", 11f, Ui.TEXT_SECONDARY, false);
+        stats = Ui.text(act, "", 10.5f, Ui.MUTED, false);
+        stats.setTypeface(android.graphics.Typeface.MONOSPACE);
         Ui.singleLine(stats);
         head.addView(stats);
         addView(head, Ui.matchWidth());
@@ -52,7 +52,7 @@ public class WorldView extends LinearLayout {
         info = Ui.text(act, "No map data", 11.5f, Ui.TEXT_SECONDARY, false);
         Ui.singleLine(info);
         LinearLayout.LayoutParams ilp = Ui.matchWidth();
-        ilp.topMargin = Ui.dp(2);
+        ilp.topMargin = Ui.dp(4);
         addView(info, ilp);
 
         HorizontalScrollView toggleScroll = new HorizontalScrollView(act);
@@ -61,8 +61,8 @@ public class WorldView extends LinearLayout {
         for (int i = 0; i < MAP_LAYERS.length; ++i) {
             final int idx = i;
             TextView b = Ui.button(act, MAP_LAYERS[i], false, false);
-            b.setTextSize(10f);
-            b.setPadding(Ui.dp(7), Ui.dp(4), Ui.dp(7), Ui.dp(4));
+            b.setTextSize(10.5f);
+            b.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
             b.setMinimumHeight(0);
             b.setMinimumWidth(0);
             b.setSingleLine(true);
@@ -80,18 +80,18 @@ public class WorldView extends LinearLayout {
         toggleScroll.addView(toggleRow, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams tlp = Ui.matchWidth();
-        tlp.topMargin = Ui.dp(5);
+        tlp.topMargin = Ui.dp(8);
         addView(toggleScroll, tlp);
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        clp.topMargin = Ui.dp(6);
+        clp.topMargin = Ui.dp(8);
         addView(canvas, clp);
 
         legend = Ui.text(act,
                 "BG  \u00B7  Tree  \u00B7  Block  \u00B7  Bedrock  \u00B7  Other  \u00B7  Drop  \u00B7  Player  \u00B7  NPC  \u00B7  You",
                 10f, Ui.MUTED, false);
-        legend.setPadding(0, Ui.dp(5), 0, 0);
+        legend.setPadding(0, Ui.dp(8), 0, 0);
         Ui.singleLine(legend);
         addView(legend, Ui.matchWidth());
         styleLayerButtons();
@@ -103,9 +103,9 @@ public class WorldView extends LinearLayout {
             TextView b = layerBtns[i];
             if (b == null) continue;
             b.setBackground(Ui.pressable(
-                    on ? Ui.ACCENT_DEEP : 0xFF12141D,
-                    on ? 0xFF452B8A : Ui.HOVER,
-                    6f, on ? Ui.ACCENT : Ui.BORDER_SOFT, 1f));
+                    on ? Ui.ROW_ACTIVE : Ui.INSET,
+                    on ? Ui.HOVER : Ui.HOVER,
+                    8f, on ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
             b.setTextColor(on ? Ui.TEXT : Ui.MUTED);
         }
     }
@@ -145,20 +145,20 @@ public class WorldView extends LinearLayout {
     }
 
     private static final class MapCanvas extends View {
-        private static final int C_EMPTY = 0xFF0E1420;
-        private static final int C_GRID = 0xFF131A28;
-        private static final int C_BORDER = 0xFF46506A;
-        private static final int C_DIRT = 0xFF5B4636;
-        private static final int C_TREE = 0xFF2F8F58;
-        private static final int C_BLOCK = 0xFF8A5CC7;
-        private static final int C_DOOR = 0xFFC79A3A;
-        private static final int C_OTHER = 0xFF4A6FA5;
-        private static final int C_BEDROCK = 0xFFDCDCE6;
-        private static final int C_DROP = 0xFFFFEB3B;
-        private static final int C_PLAYER = 0xFF4FD1E8;
-        private static final int C_NPC = 0xFF46D97B;
-        private static final int C_LOCAL = 0xFFE8494F;
-        private static final int C_LOCAL_BORDER = 0xFFF8FAFD;
+        private static final int C_EMPTY = 0xFF060A10;
+        private static final int C_GRID = 0xFF0A111A;
+        private static final int C_BORDER = 0xFF2A3D52;
+        private static final int C_DIRT = 0xFF4E3B2D;
+        private static final int C_TREE = 0xFF2C7A50;
+        private static final int C_BLOCK = 0xFF6B4A9E;
+        private static final int C_DOOR = 0xFFA67F32;
+        private static final int C_OTHER = 0xFF3E6090;
+        private static final int C_BEDROCK = 0xFFB8C4D0;
+        private static final int C_DROP = 0xFFD4C23F;
+        private static final int C_PLAYER = 0xFF3E93B8;
+        private static final int C_NPC = 0xFF3FA86A;
+        private static final int C_LOCAL = 0xFFC4484E;
+        private static final int C_LOCAL_BORDER = 0xFFE6EBF0;
 
         private final boolean[] layers;
         private final Paint paint = new Paint();

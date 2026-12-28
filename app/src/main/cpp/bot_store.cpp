@@ -82,7 +82,8 @@ bool StoreSaveBots(std::string* errOut) {
         B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
         I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
         I("moveItemId", a.moveItemId); S("moveInputWorld", a.moveInputWorld);
-        S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropHorizontal);
+        S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropMode == 1);
+        I("moveDropMode", a.moveDropMode);
         B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
         S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
         I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
@@ -232,6 +233,7 @@ int StoreLoadBots(std::string* errOut) {
             a.moveInputWorld = gs("moveInputWorld");
             a.moveOutputWorld = gs("moveOutputWorld");
             a.moveDropHorizontal = gb("moveDropHorizontal", a.moveDropHorizontal);
+            a.moveDropMode = gi("moveDropMode", a.moveDropHorizontal ? 1 : 0);
             a.plantEnabled = gb("plantEnabled", a.plantEnabled);
             a.plantSeedId = gi("plantSeedId", a.plantSeedId);
             a.plantWorld = gs("plantWorld"); a.plantStorageWorld = gs("plantStorageWorld");

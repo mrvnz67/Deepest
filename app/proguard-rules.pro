@@ -1,0 +1,4 @@
+-keep class com.deepest.app.NativeBridge { *; }
+-keep class com.deepest.app.HttpBridge { *; }
+-keep class com.discord.** { *; }
+-dontwarn com.discord.**

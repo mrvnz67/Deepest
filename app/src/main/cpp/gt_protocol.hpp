@@ -7,21 +7,23 @@
 #include <variant>
 #include <vector>
 
+#include "obf.hpp"
+
 namespace di::multibot {
 
-inline constexpr const char* kGameVersion = "5.63";
+inline const std::string kGameVersion = OBF("5.63");
 inline constexpr std::uint32_t kProtocol = 229;
 inline constexpr std::int32_t kFHash = -716928004;
 
-inline constexpr const char* kDefaultRid = "025B42980AFB659E0394C846233653FF";
-inline constexpr const char* kDefaultMac = "74:d4:dd:6c:24:e1";
-inline constexpr const char* kDefaultWk = "788E366E74D2D098398A35C3F6360DDA";
-inline constexpr const char* kDefaultHash = "381621508";
-inline constexpr const char* kDefaultHash2 = "-332772458";
-inline constexpr const char* kDefaultFz = "18274296";
-inline constexpr const char* kDefaultZf = "1597752569";
-inline constexpr const char* kDefaultPlatformId = "15,1,0";
-inline constexpr const char* kDefaultCountry = "us";
+inline const std::string kDefaultRid = OBF("025B42980AFB659E0394C846233653FF");
+inline const std::string kDefaultMac = OBF("74:d4:dd:6c:24:e1");
+inline const std::string kDefaultWk = OBF("788E366E74D2D098398A35C3F6360DDA");
+inline const std::string kDefaultHash = OBF("381621508");
+inline const std::string kDefaultHash2 = OBF("-332772458");
+inline const std::string kDefaultFz = OBF("18274296");
+inline const std::string kDefaultZf = OBF("1597752569");
+inline const std::string kDefaultPlatformId = OBF("15,1,0");
+inline const std::string kDefaultCountry = OBF("us");
 
 inline constexpr std::uint32_t kMsgServerHello = 1;
 inline constexpr std::uint32_t kMsgText = 2;

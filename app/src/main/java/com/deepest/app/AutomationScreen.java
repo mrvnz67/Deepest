@@ -34,28 +34,36 @@ public class AutomationScreen implements TabScreen {
     public View build() {
         LinearLayout root = Ui.col(act);
         root.setBackgroundColor(Ui.BG);
-        root.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), 0);
+        root.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), 0);
 
+        LinearLayout tabBar = Ui.row(act);
+        tabBar.setBackground(Ui.shape(Ui.PANEL, 12f, Ui.BORDER, 1f));
+        tabBar.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+        android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(act);
+        tabScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabRow = Ui.row(act);
         for (int i = 0; i < MODULES.length; ++i) {
             final int idx = i;
             TextView b = Ui.button(act, MODULES[i], false, false);
-            if (Ui.compact() || MODULES.length > 5) {
-                b.setTextSize(MODULES.length > 5 ? 10f : 11f);
-                b.setPadding(Ui.dp(2), Ui.dp(5), Ui.dp(2), Ui.dp(5));
-            }
+            b.setTextSize(12.5f);
+            b.setMinWidth(Ui.dp(64));
+            b.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
             Ui.singleLine(b);
             b.setOnClickListener(v -> {
                 moduleTab = idx;
                 styleModuleTabs();
                 rebuildContent();
+                tabScroll.smoothScrollTo(Math.max(0, b.getLeft() - Ui.dp(16)), 0);
             });
-            LinearLayout.LayoutParams lp = Ui.lp(0, Ui.dp(32), 1f);
-            if (i > 0) lp.leftMargin = Ui.dp(5);
+            LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
+            if (i > 0) lp.leftMargin = Ui.dp(4);
             moduleBtns[i] = b;
             tabRow.addView(b, lp);
         }
-        root.addView(tabRow, Ui.matchWidth());
+        tabScroll.addView(tabRow, new android.widget.HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tabBar.addView(tabScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(tabBar, Ui.matchWidth());
         View gap = new View(act);
         gap.setLayoutParams(new LinearLayout.LayoutParams(1, Ui.dp(8)));
         root.addView(gap);
@@ -64,7 +72,7 @@ public class AutomationScreen implements TabScreen {
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout scrollContent = Ui.col(act);
-        scrollContent.setPadding(0, 0, 0, Ui.dp(10));
+        scrollContent.setPadding(0, 0, 0, Ui.dp(12));
         contentCard = Ui.card(act);
         scrollContent.addView(contentCard, Ui.matchWidth());
         sv.addView(scrollContent, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -79,8 +87,8 @@ public class AutomationScreen implements TabScreen {
     private void styleModuleTabs() {
         for (int i = 0; i < moduleBtns.length; ++i) {
             boolean active = i == moduleTab;
-            moduleBtns[i].setBackground(Ui.pressable(active ? Ui.ACCENT_DEEP : 0xFF14161F,
-                    active ? 0xFF452B8A : Ui.HOVER, 6f, active ? Ui.ACCENT : Ui.BORDER_SOFT, 1f));
+            moduleBtns[i].setBackground(Ui.pressable(active ? Ui.ROW_ACTIVE : Ui.PANEL2,
+                    active ? 0xFF143049 : Ui.HOVER, 8f, active ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
             moduleBtns[i].setTextColor(active ? Ui.TEXT : Ui.TEXT_SECONDARY);
         }
     }
@@ -99,14 +107,28 @@ public class AutomationScreen implements TabScreen {
     }
 
     private View panelHeader(String title) {
-        TextView t = Ui.bold(act, title.toUpperCase(Locale.US), Ui.MUTED, 10f);
-        t.setLetterSpacing(0.08f);
-        t.setBackgroundColor(Ui.INSET);
-        t.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+        TextView t = Ui.bold(act, title, Ui.MUTED, 11f);
+        t.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams lp = Ui.matchWidth();
-        lp.bottomMargin = Ui.dp(7);
+        lp.topMargin = Ui.dp(4);
+        lp.bottomMargin = Ui.dp(8);
         t.setLayoutParams(lp);
         return t;
+    }
+
+    private static final int LABEL_W = 96;
+    private static final int FIELD_W = 190;
+
+    private LinearLayout inputRow(String label, EditText field) {
+        LinearLayout r = Ui.row(act);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView l = Ui.label(act, label, Ui.TEXT_SECONDARY, 12f);
+        Ui.singleLine(l);
+        r.addView(l, Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams flp = Ui.lp(Ui.dp(FIELD_W), Ui.dp(32));
+        flp.leftMargin = Ui.dp(8);
+        r.addView(field, flp);
+        return r;
     }
 
     private void push() {
@@ -136,9 +158,9 @@ public class AutomationScreen implements TabScreen {
         }
         builtIndex = idx;
         builtModule = moduleTab;
-        contentCard.addView(Ui.section(act, "Bot Automation"), Ui.matchWidth());
-        botNameView = Ui.bold(act, b.name == null || b.name.isEmpty() ? "(unnamed)" : b.name, Ui.ACCENT_SOFT, 13f);
-        botNameView.setPadding(0, Ui.dp(2), 0, Ui.dp(8));
+        contentCard.addView(Ui.section(act, "Bot automation"), Ui.matchWidth());
+        botNameView = Ui.bold(act, b.name == null || b.name.isEmpty() ? "(unnamed)" : b.name, Ui.TEXT, 13f);
+        botNameView.setPadding(0, Ui.dp(2), 0, Ui.dp(12));
         contentCard.addView(botNameView, Ui.matchWidth());
 
         bfStatusView = null;
@@ -166,7 +188,7 @@ public class AutomationScreen implements TabScreen {
             draft.rotationWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "World", world, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("World", world), Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
         draft.rotationSeedId = clamp(draft.rotationSeedId, 1, 50000);
@@ -175,7 +197,7 @@ public class AutomationScreen implements TabScreen {
         }
 
         LinearLayout treeRow = Ui.row(act);
-        treeRow.addView(Ui.label(act, "Tree = Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(82), ViewGroup.LayoutParams.WRAP_CONTENT));
+        treeRow.addView(Ui.label(act, "Tree = Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
         final TextView blockLabel = Ui.label(act, "Block: " + draft.rotationBlockId, Ui.TEXT_SECONDARY, 12f);
         Ui.singleLine(blockLabel);
         EditText treeField = Ui.intFieldLabeled(act, "", draft.rotationSeedId, v -> {
@@ -184,7 +206,7 @@ public class AutomationScreen implements TabScreen {
             blockLabel.setText("Block: " + draft.rotationBlockId);
             push();
         });
-        treeRow.addView(treeField, Ui.lp(Ui.dp(90), Ui.dp(32)));
+        treeRow.addView(treeField, Ui.lp(Ui.dp(110), Ui.dp(32)));
         LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bllp.leftMargin = Ui.dp(10);
         treeRow.addView(blockLabel, bllp);
@@ -195,7 +217,7 @@ public class AutomationScreen implements TabScreen {
             draft.rotationMaxBlock = clamp(v, 1, 5000);
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Max Block", maxBlockField, 82), Ui.matchWidth());
+        contentCard.addView(inputRow("Max Block", maxBlockField), Ui.matchWidth());
         contentCard.addView(spaceY(8));
 
         contentCard.addView(panelHeader("Delays (ms)"));
@@ -255,50 +277,53 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildPnb() {
-
-        LinearLayout topToggles = Ui.row(act);
-        topToggles.addView(compactToggle("PNB Loop", draft.autoFarm, v -> {
+        contentCard.addView(panelHeader("Loop"));
+        contentCard.addView(Ui.toggleRow(act, "PNB Loop", draft.autoFarm, v -> {
             draft.autoFarm = v;
             push();
-        }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams t2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t2.leftMargin = Ui.dp(8);
+        }), Ui.matchWidth());
+
+        LinearLayout topToggles = Ui.row(act);
+        LinearLayout.LayoutParams t1 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t1.topMargin = Ui.dp(4);
         topToggles.addView(compactToggle("Auto Collect", draft.autoCollect, v -> {
             draft.autoCollect = v;
             push();
-        }), t2);
-        LinearLayout.LayoutParams t3 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t3.leftMargin = Ui.dp(8);
+        }), t1);
+        LinearLayout.LayoutParams t2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t2.leftMargin = Ui.dp(12);
+        t2.topMargin = Ui.dp(4);
         topToggles.addView(compactToggle("Anti Gems", draft.antiTakeGems, v -> {
             draft.antiTakeGems = v;
             push();
-        }), t3);
+        }), t2);
         contentCard.addView(topToggles, Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        contentCard.addView(spaceY(10));
 
-        contentCard.addView(panelHeader("Pattern & Actions"));
+        contentCard.addView(panelHeader("Pattern"));
         LinearLayout mid = Ui.row(act);
         mid.setGravity(Gravity.TOP);
 
-        LinearLayout gridBox = Ui.col(act);
-        gridBox.addView(Ui.label(act, "PNB Pattern", Ui.TEXT_SECONDARY, 11f));
-        LinearLayout.LayoutParams glp = Ui.matchWidth();
-        glp.topMargin = Ui.dp(3);
-        final int boxSize = 24;
-        final int gap = 3;
+        LinearLayout gridCard = Ui.col(act);
+        gridCard.setBackground(Ui.shape(Ui.INSET, 10f, Ui.BORDER, 1f));
+        gridCard.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
+        TextView patTitle = Ui.label(act, "PNB pattern", Ui.TEXT_SECONDARY, 11.5f);
+        gridCard.addView(patTitle);
+        final int boxSize = 26;
+        final int gap = 4;
         LinearLayout gridWrap = Ui.col(act);
-        gridWrap.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
-        gridWrap.setBackground(Ui.shape(Ui.INSET, 5f, Ui.BORDER_SOFT, 1f));
+        LinearLayout.LayoutParams glp = Ui.matchWidth();
+        glp.topMargin = Ui.dp(8);
         for (int row = 0; row < 5; ++row) {
             LinearLayout rowView = Ui.row(act);
             for (int col = 0; col < 5; ++col) {
                 int idx = row * 5 + col;
                 boolean center = (row == 2 && col == 2);
                 TextView cell = Ui.text(act, center ? "S" : "", 10f,
-                        center ? Ui.TEXT_SECONDARY : Ui.TEXT, true);
+                        center ? Ui.MUTED : Ui.TEXT, true);
                 cell.setGravity(Gravity.CENTER);
                 if (center) {
-                    cell.setBackground(Ui.shape(0xFF4D3D61, 4f, Ui.BORDER_SOFT, 1f));
+                    cell.setBackground(Ui.shape(Ui.ROW_ACTIVE, 6f, Ui.BORDER_SOFT, 1f));
                 } else {
                     paintCell(cell, draft.box[idx]);
                     cell.setOnClickListener(v -> {
@@ -314,17 +339,18 @@ public class AutomationScreen implements TabScreen {
             }
             gridWrap.addView(rowView);
         }
-        gridBox.addView(gridWrap, glp);
-        LinearLayout.LayoutParams gblp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mid.addView(gridBox, gblp);
+        gridCard.addView(gridWrap, glp);
 
         LinearLayout sideCol = Ui.col(act);
-        LinearLayout.LayoutParams sclp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        sclp.leftMargin = Ui.dp(10);
+        sideCol.setBackground(Ui.shape(Ui.PANEL2, 10f, Ui.BORDER, 1f));
+        sideCol.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
+        sideCol.addView(Ui.label(act, "Actions", Ui.TEXT_SECONDARY, 11.5f));
+        LinearLayout.LayoutParams actLp = Ui.matchWidth();
+        actLp.topMargin = Ui.dp(4);
         sideCol.addView(compactToggle("Put Block", draft.put, v -> {
             draft.put = v;
             push();
-        }), Ui.matchWidth());
+        }), actLp);
         sideCol.addView(compactToggle("Break Block", draft.breakBlocks, v -> {
             draft.breakBlocks = v;
             push();
@@ -335,19 +361,23 @@ public class AutomationScreen implements TabScreen {
         }), Ui.matchWidth());
         LinearLayout itemRow = Ui.row(act);
         itemRow.setGravity(Gravity.CENTER_VERTICAL);
-        itemRow.addView(Ui.label(act, "Item ID", Ui.TEXT_SECONDARY, 11.5f), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        itemRow.addView(Ui.label(act, "Item ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
         EditText itemField = Ui.intFieldLabeled(act, "", draft.itemId, v -> {
             draft.itemId = Math.max(0, v);
             push();
         });
-        itemField.setTextSize(11.5f);
-        itemRow.addView(itemField, Ui.lp(Ui.dp(64), Ui.dp(28)));
+        LinearLayout.LayoutParams iflp = Ui.lp(Ui.dp(110), Ui.dp(32));
+        iflp.leftMargin = Ui.dp(8);
+        itemRow.addView(itemField, iflp);
         LinearLayout.LayoutParams irlp = Ui.matchWidth();
-        irlp.topMargin = Ui.dp(2);
+        irlp.topMargin = Ui.dp(6);
         sideCol.addView(itemRow, irlp);
-        mid.addView(sideCol, sclp);
+        mid.addView(sideCol, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams gclp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gclp.leftMargin = Ui.dp(10);
+        mid.addView(gridCard, gclp);
         contentCard.addView(mid, Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        contentCard.addView(spaceY(10));
 
         contentCard.addView(panelHeader("Delays & Radius"));
         LinearLayout rowA = Ui.row(act);
@@ -356,13 +386,13 @@ public class AutomationScreen implements TabScreen {
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams pa = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pa.leftMargin = Ui.dp(10);
+        pa.leftMargin = Ui.dp(12);
         rowA.addView(Ui.labeledSeek(act, "Place Delay ms", 50, 750, clamp(draft.placeDelayMs, 50, 750), v -> {
             draft.placeDelayMs = v;
             push();
         }), pa);
         contentCard.addView(rowA, Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(6));
 
         LinearLayout rowB = Ui.row(act);
         rowB.addView(Ui.labeledSeek(act, "Collect Radius", 1, 20, clamp(draft.collectRadius, 1, 20), v -> {
@@ -370,7 +400,7 @@ public class AutomationScreen implements TabScreen {
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams pb = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pb.leftMargin = Ui.dp(10);
+        pb.leftMargin = Ui.dp(12);
         rowB.addView(Ui.labeledSeek(act, "Collect Delay ms", 50, 1000, clamp(draft.collectDelayMs, 50, 1000), v -> {
             draft.collectDelayMs = v;
             push();
@@ -379,7 +409,7 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void paintCell(TextView cell, boolean on) {
-        cell.setBackground(Ui.shape(on ? 0xFF26804D : 0xFF0E1017, 5f, on ? Ui.SUCCESS : Ui.BORDER_SOFT, 1f));
+        cell.setBackground(Ui.shape(on ? Ui.ACCENT_DEEP : Ui.INSET, 6f, on ? Ui.ACCENT : Ui.BORDER_SOFT, 1f));
     }
 
     private void buildMove() {
@@ -387,38 +417,67 @@ public class AutomationScreen implements TabScreen {
             draft.moveEnabled = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(spaceY(8));
 
+        contentCard.addView(panelHeader("Worlds & Item"));
         EditText item = Ui.intFieldLabeled(act, "Item ID", draft.moveItemId, v -> {
             draft.moveItemId = clamp(v, 0, 100000);
             push();
         });
-        contentCard.addView(item, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(36)));
-        contentCard.addView(spaceY(5));
+        contentCard.addView(inputRow("Item ID", item), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
 
         EditText input = Ui.inputValue(act, "Input world (source drops)", draft.moveInputWorld);
         Ui.bindText(input, s -> {
             draft.moveInputWorld = s.trim();
             push();
         });
-        contentCard.addView(input, Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(inputRow("Input world", input), Ui.matchWidth());
+        contentCard.addView(spaceY(6));
 
         EditText output = Ui.inputValue(act, "Output world (drop target)", draft.moveOutputWorld);
         Ui.bindText(output, s -> {
             draft.moveOutputWorld = s.trim();
             push();
         });
-        contentCard.addView(output, Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(inputRow("Output world", output), Ui.matchWidth());
+        contentCard.addView(spaceY(10));
 
-        contentCard.addView(Ui.toggleRow(act, "Drop Horizontal (off = vertical)",
-                draft.moveDropHorizontal, v -> {
-                    draft.moveDropHorizontal = v;
-                    push();
-                }), Ui.matchWidth());
-        contentCard.addView(spaceY(5));
+        contentCard.addView(panelHeader("Delivery"));
+        String[] modes = {"Vertical", "Horizontal", "Add to Vend"};
+        final TextView[] modeBtns = new TextView[modes.length];
+        LinearLayout modeRow = Ui.row(act);
+        for (int i = 0; i < modes.length; ++i) {
+            final int mode = i;
+            TextView b = Ui.button(act, modes[i], false, false);
+            b.setTextSize(12f);
+            b.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
+            Ui.singleLine(b);
+            modeBtns[i] = b;
+            b.setOnClickListener(v -> {
+                draft.moveDropMode = mode;
+                for (int j = 0; j < modeBtns.length; ++j) {
+                    boolean on = j == mode;
+                    modeBtns[j].setBackground(Ui.pressable(on ? Ui.ROW_ACTIVE : Ui.PANEL2,
+                            on ? 0xFF143049 : Ui.HOVER, 8f, on ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
+                    modeBtns[j].setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
+                }
+                push();
+            });
+            LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
+            if (i > 0) lp.leftMargin = Ui.dp(6);
+            modeRow.addView(b, lp);
+        }
+        for (int j = 0; j < modeBtns.length; ++j) {
+            boolean on = j == draft.moveDropMode;
+            modeBtns[j].setBackground(Ui.pressable(on ? Ui.ROW_ACTIVE : Ui.PANEL2,
+                    on ? 0xFF143049 : Ui.HOVER, 8f, on ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
+            modeBtns[j].setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
+        }
+        contentCard.addView(modeRow, Ui.matchWidth());
+        contentCard.addView(spaceY(10));
 
+        contentCard.addView(panelHeader("Delay"));
         contentCard.addView(Ui.labeledSeek(act, "Step Delay ms", 50, 1000, clamp(draft.moveStepDelayMs, 50, 1000), v -> {
             draft.moveStepDelayMs = v;
             push();
@@ -435,12 +494,12 @@ public class AutomationScreen implements TabScreen {
         contentCard.addView(spaceY(8));
 
         contentCard.addView(panelHeader("Target & Source"));
-        EditText world = Ui.inputValue(act, "WORLD tujuan", draft.bfIdWorld);
+        EditText world = Ui.inputValue(act, "Target world", draft.bfIdWorld);
         Ui.bindText(world, s -> {
             draft.bfIdWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "World", world, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("World", world), Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
         EditText webhook = Ui.inputValue(act, "https://discord.com/api/webhooks/...", draft.bfIdWebhook);
@@ -448,15 +507,15 @@ public class AutomationScreen implements TabScreen {
             draft.bfIdWebhook = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Webhook", webhook, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Webhook", webhook), Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
-        EditText wordlist = Ui.inputValue(act, "URL wordlist (kosong = default)", draft.bfIdWordlist);
+        EditText wordlist = Ui.inputValue(act, "URL wordlist (empty = default)", draft.bfIdWordlist);
         Ui.bindText(wordlist, s -> {
             draft.bfIdWordlist = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Wordlist", wordlist, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Wordlist", wordlist), Ui.matchWidth());
         contentCard.addView(spaceY(8));
 
         contentCard.addView(panelHeader("Status"));
@@ -476,12 +535,14 @@ public class AutomationScreen implements TabScreen {
         contentCard.addView(panelHeader("Target & Source"));
         draft.plantSeedId = clamp(draft.plantSeedId, 1, 50000);
         LinearLayout seedRow = Ui.row(act);
-        seedRow.addView(Ui.label(act, "Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        seedRow.addView(Ui.label(act, "Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
         EditText seedField = Ui.intFieldLabeled(act, "", draft.plantSeedId, v -> {
             draft.plantSeedId = clamp(v, 1, 50000);
             push();
         });
-        seedRow.addView(seedField, Ui.lp(Ui.dp(90), Ui.dp(32)));
+        LinearLayout.LayoutParams sflp = Ui.lp(Ui.dp(110), Ui.dp(32));
+        sflp.leftMargin = Ui.dp(8);
+        seedRow.addView(seedField, sflp);
         contentCard.addView(seedRow, Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
@@ -490,7 +551,7 @@ public class AutomationScreen implements TabScreen {
             draft.plantWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Farm World", world, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Farm World", world), Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
         EditText storage = Ui.inputValue(act, "World Storage Seed", draft.plantStorageWorld);
@@ -498,7 +559,7 @@ public class AutomationScreen implements TabScreen {
             draft.plantStorageWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Seed World", storage, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Seed World", storage), Ui.matchWidth());
         contentCard.addView(spaceY(8));
         contentCard.addView(panelHeader("Delay (ms)"));
         draft.plantDelayMs = clamp(draft.plantDelayMs, 250, 1000);
@@ -529,7 +590,7 @@ public class AutomationScreen implements TabScreen {
         contentCard.addView(panelHeader("Target & Storage"));
         draft.harvestTreeId = clamp(draft.harvestTreeId, 1, 50000);
         LinearLayout treeRow = Ui.row(act);
-        treeRow.addView(Ui.label(act, "Tree ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        treeRow.addView(Ui.label(act, "Tree ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
         final TextView blockLabel = Ui.label(act, "Block: " + Math.max(1, draft.harvestTreeId - 1), Ui.TEXT_SECONDARY, 12f);
         Ui.singleLine(blockLabel);
         EditText treeField = Ui.intFieldLabeled(act, "", draft.harvestTreeId, v -> {
@@ -537,9 +598,11 @@ public class AutomationScreen implements TabScreen {
             blockLabel.setText("Block: " + Math.max(1, draft.harvestTreeId - 1));
             push();
         });
-        treeRow.addView(treeField, Ui.lp(Ui.dp(90), Ui.dp(32)));
+        LinearLayout.LayoutParams tflp = Ui.lp(Ui.dp(110), Ui.dp(32));
+        tflp.leftMargin = Ui.dp(8);
+        treeRow.addView(treeField, tflp);
         LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bllp.leftMargin = Ui.dp(8);
+        bllp.leftMargin = Ui.dp(10);
         treeRow.addView(blockLabel, bllp);
         contentCard.addView(treeRow, Ui.matchWidth());
         contentCard.addView(spaceY(6));
@@ -549,7 +612,7 @@ public class AutomationScreen implements TabScreen {
             draft.harvestWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Farm World", world, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Farm World", world), Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
         EditText storage = Ui.inputValue(act, "Storage World", draft.harvestStorageWorld);
@@ -557,7 +620,7 @@ public class AutomationScreen implements TabScreen {
             draft.harvestStorageWorld = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Storage", storage, 62), Ui.matchWidth());
+        contentCard.addView(inputRow("Storage", storage), Ui.matchWidth());
         contentCard.addView(spaceY(8));
         contentCard.addView(panelHeader("Delay (ms)"));
         draft.harvestDelayMs = clamp(draft.harvestDelayMs, 250, 1000);
@@ -581,21 +644,21 @@ public class AutomationScreen implements TabScreen {
             draft.geigerHuntWorlds = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Hunt Worlds", hunt, 104), Ui.matchWidth());
+        contentCard.addView(inputRow("Hunt Worlds", hunt), Ui.matchWidth());
         contentCard.addView(spaceY(6));
         EditText depot = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerDepotWorlds);
         Ui.bindText(depot, s -> {
             draft.geigerDepotWorlds = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Storage Reward", depot, 104), Ui.matchWidth());
+        contentCard.addView(inputRow("Storage Reward", depot), Ui.matchWidth());
         contentCard.addView(spaceY(6));
         EditText pickup = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerPickupWorlds);
         Ui.bindText(pickup, s -> {
             draft.geigerPickupWorlds = s.trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Storage Geiger", pickup, 104), Ui.matchWidth());
+        contentCard.addView(inputRow("Storage Geiger", pickup), Ui.matchWidth());
         contentCard.addView(spaceY(8));
     }
 
@@ -618,7 +681,7 @@ public class AutomationScreen implements TabScreen {
             draft.ghostWorld = v.substring(0, cut).trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "World", ghost, 104), Ui.matchWidth());
+        contentCard.addView(inputRow("World", ghost), Ui.matchWidth());
         contentCard.addView(spaceY(6));
         EditText storage = Ui.inputValue(act, "STORAGE", draft.ghostStorageWorld);
         Ui.bindText(storage, s -> {
@@ -631,7 +694,7 @@ public class AutomationScreen implements TabScreen {
             draft.ghostStorageWorld = v.substring(0, cut).trim();
             push();
         });
-        contentCard.addView(Ui.fieldRow(act, "Storage World", storage, 104), Ui.matchWidth());
+        contentCard.addView(inputRow("Storage World", storage), Ui.matchWidth());
         contentCard.addView(spaceY(8));
     }
 
@@ -652,7 +715,7 @@ public class AutomationScreen implements TabScreen {
         String[] spamTexts = {draft.spamText1, draft.spamText2, draft.spamText3, draft.spamText4};
         for (int i = 0; i < 4; ++i) {
             final int slot = i;
-            EditText e = Ui.inputValue(act, "Spam Text " + (i + 1) + " (kosong = skip)", spamTexts[i]);
+            EditText e = Ui.inputValue(act, "Spam text " + (i + 1) + " (empty = skip)", spamTexts[i]);
             Ui.bindText(e, s -> {
                 String v = s.trim();
                 if (slot == 0) draft.spamText1 = v;
@@ -661,7 +724,7 @@ public class AutomationScreen implements TabScreen {
                 else draft.spamText4 = v;
                 push();
             });
-            contentCard.addView(Ui.fieldRow(act, "Text " + (i + 1), e, 52), Ui.matchWidth());
+            contentCard.addView(inputRow("Text " + (i + 1), e), Ui.matchWidth());
             contentCard.addView(spaceY(6));
         }
     }

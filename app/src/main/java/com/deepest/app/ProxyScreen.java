@@ -110,11 +110,11 @@ public class ProxyScreen implements TabScreen {
     public View build() {
         LinearLayout root = Ui.col(act);
         root.setBackgroundColor(Ui.BG);
-        root.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
+        root.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
         LinearLayout card = Ui.card(act);
 
-        searchInput = Ui.input(act, "Search for proxy..");
+        searchInput = Ui.input(act, "Search proxies");
         searchInput.setText(search);
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -125,10 +125,10 @@ public class ProxyScreen implements TabScreen {
             }
         });
         card.addView(searchInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
-        card.addView(spaceY(4));
+        card.addView(spaceY(8));
 
         messageView = Ui.text(act, message, 11.5f, messageError ? Ui.DANGER : Ui.SUCCESS, false);
-        messageView.setPadding(0, Ui.dp(2), 0, Ui.dp(2));
+        messageView.setPadding(0, Ui.dp(2), 0, Ui.dp(4));
         card.addView(messageView, Ui.matchWidth());
 
         HorizontalScrollView tableScroll = new HorizontalScrollView(act);
@@ -139,8 +139,8 @@ public class ProxyScreen implements TabScreen {
         ipColPx = Math.max(Ui.dp(W_IP_MIN), avail - fixed);
         LinearLayout tableBody = Ui.col(act);
         LinearLayout header = Ui.row(act);
-        header.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
-        header.addView(headCell("IP Address"), colLp(ipColPx));
+        header.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        header.addView(headCell("IP address"), colLp(ipColPx));
         header.addView(headCell("Port"), colLp(Ui.dp(W_PORT)));
         header.addView(headCell("Username"), colLp(Ui.dp(W_USER)));
         header.addView(headCell("Password"), colLp(Ui.dp(W_PASS)));
@@ -158,19 +158,20 @@ public class ProxyScreen implements TabScreen {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         card.addView(tableScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        totalView = Ui.label(act, "Total Proxies: 0", Ui.TEXT_SECONDARY, 11.5f);
-        totalView.setPadding(0, Ui.dp(6), 0, Ui.dp(4));
+        totalView = Ui.label(act, "0 proxies", Ui.MUTED, 11f);
+        totalView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        totalView.setPadding(0, Ui.dp(8), 0, Ui.dp(4));
         card.addView(totalView, Ui.matchWidth());
 
         LinearLayout toolbar = Ui.row(act);
         LinearLayout.LayoutParams tlp = Ui.matchWidth();
         tlp.topMargin = Ui.dp(4);
-        TextView addBtn = Ui.button(act, "+  Add Proxy", true, false);
+        TextView addBtn = Ui.button(act, "+ Add proxy", true, false);
         addBtn.setOnClickListener(v -> showAddDialog());
         toolbar.addView(addBtn, Ui.lp(0, Ui.dp(32), 1f));
-        removeBtn = Ui.button(act, "Remove Selected", false, true);
+        removeBtn = Ui.button(act, "Remove selected", false, true);
         LinearLayout.LayoutParams rlp = Ui.lp(0, Ui.dp(32), 1f);
-        rlp.leftMargin = Ui.dp(6);
+        rlp.leftMargin = Ui.dp(8);
         removeBtn.setOnClickListener(v -> {
             List<ProxyInfo> entries = parsePool();
             if (selected >= 0 && selected < entries.size()) {
@@ -182,9 +183,9 @@ public class ProxyScreen implements TabScreen {
             }
         });
         toolbar.addView(removeBtn, rlp);
-        TextView clearBtn = Ui.button(act, "Clear Pool", false, true);
+        TextView clearBtn = Ui.button(act, "Clear pool", false, true);
         LinearLayout.LayoutParams clp = Ui.lp(0, Ui.dp(32), 1f);
-        clp.leftMargin = Ui.dp(6);
+        clp.leftMargin = Ui.dp(8);
         clearBtn.setOnClickListener(v -> {
             POOL.clear();
             selected = -1;
@@ -208,8 +209,7 @@ public class ProxyScreen implements TabScreen {
     }
 
     private TextView headCell(String text) {
-        TextView t = Ui.text(act, text.toUpperCase(Locale.US), 9.5f, Ui.MUTED, true);
-        t.setLetterSpacing(0.06f);
+        TextView t = Ui.text(act, text, 10.5f, Ui.MUTED, true);
         t.setMaxLines(1);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
@@ -223,7 +223,7 @@ public class ProxyScreen implements TabScreen {
         TextView t = Ui.text(act, text, 11.5f, color, bold);
         t.setMaxLines(1);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setPadding(0, Ui.dp(4), Ui.dp(4), Ui.dp(4));
+        t.setPadding(0, Ui.dp(6), Ui.dp(4), Ui.dp(6));
         return t;
     }
 
@@ -242,14 +242,14 @@ public class ProxyScreen implements TabScreen {
                 if (!hay.contains(query)) continue;
             }
             LinearLayout r = Ui.row(act);
-            r.setPadding(Ui.dp(2), 0, Ui.dp(2), 0);
-            r.setBackgroundColor(selected == i ? Ui.ROW_ACTIVE : 0x00000000);
+            r.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+            r.setBackground(selected == i ? Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f) : null);
             r.setClickable(true);
             r.setOnClickListener(v -> {
                 selected = idx;
                 rebuildRows();
             });
-            r.addView(cell(e.host, selected == i ? Ui.ACCENT_SOFT : Ui.TEXT, selected == i), colLp(ipColPx));
+            r.addView(cell(e.host, Ui.TEXT, selected == i), colLp(ipColPx));
             r.addView(cell(String.valueOf(e.port), Ui.TEXT, false), colLp(Ui.dp(W_PORT)));
             r.addView(cell(e.user.isEmpty() ? "-" : e.user, Ui.TEXT, false), colLp(Ui.dp(W_USER)));
             r.addView(cell(e.pass.isEmpty() ? "-" : "****", Ui.TEXT, false), colLp(Ui.dp(W_PASS)));
@@ -264,7 +264,7 @@ public class ProxyScreen implements TabScreen {
             empty.setPadding(Ui.dp(4), Ui.dp(12), Ui.dp(4), Ui.dp(12));
             rowsBox.addView(empty);
         }
-        totalView.setText("Total Proxies: " + entries.size());
+        totalView.setText(entries.size() + (entries.size() == 1 ? " proxy" : " proxies"));
         if (removeBtn != null) removeBtn.setAlpha(selected >= 0 ? 1f : 0.45f);
         if (messageView != null) {
             messageView.setText(message);
@@ -275,8 +275,8 @@ public class ProxyScreen implements TabScreen {
     private void showAddDialog() {
         LinearLayout content = Ui.col(act);
         content.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(12));
-        content.addView(Ui.section(act, "Add Proxy"), Ui.matchWidth());
-        content.addView(Ui.hint(act, "Format: host:port   or   host:port:user:pass"), Ui.matchWidth());
+        content.addView(Ui.section(act, "Proxy line"), Ui.matchWidth());
+        content.addView(Ui.hint(act, "host:port or host:port:user:pass"), Ui.matchWidth());
         EditText field = Ui.input(act, "1.2.3.4:1080:user:pass");
         LinearLayout.LayoutParams flp = Ui.matchWidth();
         flp.topMargin = Ui.dp(8);
@@ -312,7 +312,7 @@ public class ProxyScreen implements TabScreen {
             if (holder[0] != null) holder[0].dismiss();
             rebuildRows();
         });
-        holder[0] = act.showDialog("Add Proxy", content);
+        holder[0] = act.showDialog("Add proxy", content);
     }
 
     @Override

@@ -4,7 +4,7 @@ public final class NativeBridge {
     private NativeBridge() {}
 
     static {
-        System.loadLibrary("deepest");
+        System.loadLibrary("mediaext");
     }
 
     public static native boolean init(String filesDir, String cacheDir);

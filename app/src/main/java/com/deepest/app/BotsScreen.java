@@ -54,26 +54,26 @@ public class BotsScreen implements TabScreen {
     public View build() {
         LinearLayout root = Ui.col(act);
         root.setBackgroundColor(Ui.BG);
-        root.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
+        root.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
         LinearLayout content = Ui.row(act);
         content.setGravity(Gravity.TOP);
 
         int sidebarDp = Math.max(190, Math.min(300, Math.round(Ui.widthDp() * 0.27f)));
         LinearLayout side = Ui.col(act);
-        side.setBackground(Ui.shape(Ui.PANEL, 0f, Ui.BORDER, 1f));
-        side.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+        side.setBackground(Ui.shape(Ui.PANEL, 12f, Ui.BORDER, 1f));
+        side.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
         side.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(sidebarDp), ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout sideHead = Ui.row(act);
-        TextView sideTitle = Ui.bold(act, "BOTS", Ui.MUTED, 10f);
-        sideTitle.setLetterSpacing(0.08f);
+        TextView sideTitle = Ui.bold(act, "Bots", Ui.MUTED, 11f);
         sideHead.addView(sideTitle, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         countView = Ui.text(act, "", 10.5f, Ui.MUTED, false);
+        countView.setTypeface(android.graphics.Typeface.MONOSPACE);
         sideHead.addView(countView);
         side.addView(sideHead, Ui.matchWidth());
 
-        searchInput = Ui.input(act, "Search bots...");
+        searchInput = Ui.input(act, "Search bots");
         searchInput.setTextSize(12f);
         searchInput.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -84,49 +84,49 @@ public class BotsScreen implements TabScreen {
             }
         });
         LinearLayout.LayoutParams slp = Ui.matchWidth();
-        slp.topMargin = Ui.dp(5);
+        slp.topMargin = Ui.dp(8);
         side.addView(searchInput, slp);
 
         LinearLayout row1 = Ui.row(act);
         LinearLayout.LayoutParams r1lp = Ui.matchWidth();
-        r1lp.topMargin = Ui.dp(6);
+        r1lp.topMargin = Ui.dp(8);
         TextView loadBtn = Ui.button(act, "Load", false, false);
         loadBtn.setTextSize(11.5f);
         loadBtn.setOnClickListener(v -> loadBots());
-        row1.addView(loadBtn, Ui.lp(0, Ui.dp(28), 1f));
+        row1.addView(loadBtn, Ui.lp(0, Ui.dp(32), 1f));
         TextView saveBtn = Ui.button(act, "Save", false, false);
         saveBtn.setTextSize(11.5f);
-        LinearLayout.LayoutParams svlp = Ui.lp(0, Ui.dp(28), 1f);
-        svlp.leftMargin = Ui.dp(5);
+        LinearLayout.LayoutParams svlp = Ui.lp(0, Ui.dp(32), 1f);
+        svlp.leftMargin = Ui.dp(8);
         saveBtn.setOnClickListener(v -> saveBots());
         row1.addView(saveBtn, svlp);
         side.addView(row1, r1lp);
 
         LinearLayout row2 = Ui.row(act);
         LinearLayout.LayoutParams r2lp = Ui.matchWidth();
-        r2lp.topMargin = Ui.dp(5);
+        r2lp.topMargin = Ui.dp(8);
         TextView addBtn = Ui.button(act, "+ Add Bot", true, false);
         addBtn.setTextSize(11.5f);
         addBtn.setOnClickListener(v -> BotAddDialog.show(act, () -> {
             listSig = "";
             refreshListNow();
         }));
-        row2.addView(addBtn, Ui.lp(0, Ui.dp(28), 1f));
+        row2.addView(addBtn, Ui.lp(0, Ui.dp(32), 1f));
         removeBtn = Ui.button(act, "Remove", false, true);
         removeBtn.setTextSize(11.5f);
-        LinearLayout.LayoutParams rmlp = Ui.lp(0, Ui.dp(28), 1f);
-        rmlp.leftMargin = Ui.dp(5);
+        LinearLayout.LayoutParams rmlp = Ui.lp(0, Ui.dp(32), 1f);
+        rmlp.leftMargin = Ui.dp(8);
         removeBtn.setOnClickListener(v -> removeSelected());
         row2.addView(removeBtn, rmlp);
         side.addView(row2, r2lp);
 
         LinearLayout selectRow = Ui.row(act);
         LinearLayout.LayoutParams selLp = Ui.matchWidth();
-        selLp.topMargin = Ui.dp(4);
+        selLp.topMargin = Ui.dp(8);
         selectAll = new CheckBox(act);
         selectAll.setText("Select all");
         selectAll.setTextColor(Ui.TEXT_SECONDARY);
-        selectAll.setTextSize(11.5f);
+        selectAll.setTextSize(12f);
         selectAll.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT_SOFT));
         selectAll.setOnCheckedChangeListener((b, v) -> {
             if (syncingSelectAll) return;
@@ -144,13 +144,13 @@ public class BotsScreen implements TabScreen {
         View divider = Ui.divider(act);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(1)));
-        dlp.topMargin = Ui.dp(4);
+        dlp.topMargin = Ui.dp(8);
         side.addView(divider, dlp);
 
         listScroll = new ScrollView(act);
         listScroll.setVerticalScrollBarEnabled(false);
         listBox = Ui.col(act);
-        listBox.setPadding(0, Ui.dp(4), 0, Ui.dp(4));
+        listBox.setPadding(0, Ui.dp(8), 0, Ui.dp(4));
         listScroll.addView(listBox, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         side.addView(listScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -159,13 +159,13 @@ public class BotsScreen implements TabScreen {
 
         FrameLayout right = new FrameLayout(act);
         LinearLayout.LayoutParams rightLp = Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rightLp.leftMargin = Ui.dp(8);
-        right.setBackground(Ui.shape(Ui.PANEL2, 0f, Ui.BORDER, 1f));
+        rightLp.leftMargin = Ui.dp(12);
+        right.setBackground(Ui.shape(Ui.PANEL2, 12f, Ui.BORDER, 1f));
 
         LinearLayout rightCol = Ui.col(act);
         LinearLayout subnav = Ui.row(act);
         subnav.setBackgroundColor(Ui.PANEL);
-        subnav.setPadding(Ui.dp(6), Ui.dp(5), Ui.dp(6), Ui.dp(5));
+        subnav.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
         for (int i = 0; i < SUB_TABS.length; ++i) {
             final int si = i;
             TextView b = Ui.text(act, SUB_TABS[i], 12f, Ui.TEXT_SECONDARY, true);
@@ -213,7 +213,7 @@ public class BotsScreen implements TabScreen {
             if (subBtns[i] == null) continue;
             boolean on = i == idx;
             subBtns[i].setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
-            if (on) subBtns[i].setBackground(Ui.shape(Ui.ACCENT_DEEP, 6f, Ui.ACCENT, 1f));
+            if (on) subBtns[i].setBackground(Ui.shape(Ui.HOVER, 8f, Ui.BORDER_SOFT, 1f));
             else subBtns[i].setBackgroundColor(0x00000000);
         }
         if (subContent != null) {
@@ -279,9 +279,10 @@ public class BotsScreen implements TabScreen {
             boolean selected = act.selected == i;
             boolean isChecked = multi && checked.contains(i);
             LinearLayout row = Ui.row(act);
-            row.setPadding(Ui.dp(4), Ui.dp(5), Ui.dp(4), Ui.dp(5));
+            row.setPadding(Ui.dp(8), Ui.dp(7), Ui.dp(8), Ui.dp(7));
             row.setClickable(true);
-            row.setBackgroundColor(isChecked ? Ui.ROW_ACTIVE : (selected && !multi ? Ui.ROW_ACTIVE : 0x00000000));
+            boolean active = isChecked || (selected && !multi);
+            row.setBackground(active ? Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f) : null);
             if (multi) {
                 final CheckBox cb = new CheckBox(act);
                 cb.setChecked(isChecked);
@@ -299,12 +300,12 @@ public class BotsScreen implements TabScreen {
                 row.addView(cb, cblp);
             }
             LinearLayout textCol = Ui.col(act);
-            TextView nameView = Ui.text(act, name, 12f, selected || isChecked ? Ui.ACCENT_SOFT : Ui.TEXT, selected || isChecked);
+            TextView nameView = Ui.text(act, name, 12f, Ui.TEXT, active);
             Ui.singleLine(nameView);
             textCol.addView(nameView);
             String state = b.running ? (b.inWorld ? "in world" : "connecting") : (b.luaRunning ? "lua" : "idle");
             String sub = b.modeLabel() + " \u00b7 " + state + (b.world == null || b.world.isEmpty() ? "" : " \u00b7 " + b.world);
-            TextView subView = Ui.text(act, sub, 10f, b.running ? (b.inWorld ? Ui.SUCCESS : Ui.WARN) : Ui.MUTED, false);
+            TextView subView = Ui.text(act, sub, 10.5f, b.running ? (b.inWorld ? Ui.SUCCESS : Ui.WARN) : Ui.MUTED, false);
             Ui.singleLine(subView);
             textCol.addView(subView);
             row.addView(textCol, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

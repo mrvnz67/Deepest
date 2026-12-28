@@ -79,7 +79,8 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
     I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
     I("moveItemId", a.moveItemId); S("moveInputWorld", a.moveInputWorld);
-    S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropHorizontal);
+    S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropMode == 1);
+    I("moveDropMode", a.moveDropMode);
     B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
     S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
     I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
@@ -196,6 +197,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.moveInputWorld = JsonStr(m, "moveInputWorld", a.moveInputWorld);
     a.moveOutputWorld = JsonStr(m, "moveOutputWorld", a.moveOutputWorld);
     a.moveDropHorizontal = JsonBool(m, "moveDropHorizontal", a.moveDropHorizontal);
+    a.moveDropMode = JsonInt(m, "moveDropMode", a.moveDropHorizontal ? 1 : 0);
     a.plantEnabled = JsonBool(m, "plantEnabled", a.plantEnabled);
     a.plantSeedId = JsonInt(m, "plantSeedId", a.plantSeedId);
     a.plantWorld = JsonStr(m, "plantWorld", a.plantWorld);
@@ -468,17 +470,7 @@ std::string BuildSnapshot() {
 
 }  // namespace
 
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    di::android::JniSetVm(vm);
-    JNIEnv* env = nullptr;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK && env) {
-        di::android::JniCacheClasses(env);
-    }
-    return JNI_VERSION_1_6;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_deepest_app_NativeBridge_init(JNIEnv* env, jclass, jstring jFiles, jstring jCache) {
+static jboolean JNICALL Jni_init(JNIEnv* env, jclass, jstring jFiles, jstring jCache) {
     std::string files = Js(env, jFiles);
     std::string cache = Js(env, jCache);
     di::DiSetPaths(files, cache);
@@ -488,80 +480,66 @@ Java_com_deepest_app_NativeBridge_init(JNIEnv* env, jclass, jstring jFiles, jstr
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_snapshot(JNIEnv* env, jclass) {
+static jstring JNICALL Jni_snapshot(JNIEnv* env, jclass) {
     return JsOut(env, BuildSnapshot());
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_deepest_app_NativeBridge_addBot(JNIEnv* env, jclass, jstring jName, jstring jToken) {
+static jint JNICALL Jni_addBot(JNIEnv* env, jclass, jstring jName, jstring jToken) {
     auto& mgr = MultiBotManager::Get();
     mgr.AddBot(Js(env, jName), Js(env, jToken));
     return (jint)(mgr.GetBots().size() - 1);
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_deepest_app_NativeBridge_addGrowIdBot(JNIEnv* env, jclass, jstring jName, jstring jUser, jstring jPass) {
+static jint JNICALL Jni_addGrowIdBot(JNIEnv* env, jclass, jstring jName, jstring jUser, jstring jPass) {
     auto& mgr = MultiBotManager::Get();
     mgr.AddGrowIdBot(Js(env, jName), Js(env, jUser), Js(env, jPass));
     return (jint)(mgr.GetBots().size() - 1);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_setBotConfig(JNIEnv* env, jclass, jint index, jstring jName, jstring jMode,
+static void JNICALL Jni_setBotConfig(JNIEnv* env, jclass, jint index, jstring jName, jstring jMode,
                                                jstring jToken, jstring jUser, jstring jPass, jstring jTarget) {
     MultiBotManager::Get().SetBotConfig((size_t)index, Js(env, jName), Js(env, jMode), Js(env, jToken),
                                         Js(env, jUser), Js(env, jPass), Js(env, jTarget));
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_removeBot(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_removeBot(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().RemoveBot((size_t)index);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_startBot(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_startBot(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().StartBot((size_t)index);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_stopBot(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_stopBot(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().StopBot((size_t)index);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_stopAll(JNIEnv*, jclass) {
+static void JNICALL Jni_stopAll(JNIEnv*, jclass) {
     MultiBotManager::Get().StopAll();
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_warpBot(JNIEnv* env, jclass, jint index, jstring jTarget) {
+static void JNICALL Jni_warpBot(JNIEnv* env, jclass, jint index, jstring jTarget) {
     MultiBotManager::Get().WarpBot((size_t)index, Js(env, jTarget));
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_leaveBot(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_leaveBot(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().LeaveBot((size_t)index);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_moveBot(JNIEnv*, jclass, jint index, jint dx, jint dy) {
+static void JNICALL Jni_moveBot(JNIEnv*, jclass, jint index, jint dx, jint dy) {
     MultiBotManager::Get().MoveBot((size_t)index, dx, dy);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_interactBot(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_interactBot(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().InteractBot((size_t)index);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_setBotAutomation(JNIEnv* env, jclass, jint index, jstring jJson) {
+static void JNICALL Jni_setBotAutomation(JNIEnv* env, jclass, jint index, jstring jJson) {
     BotAutomationConfig cfg = AutomationFromJson(Js(env, jJson));
     MultiBotManager::Get().SetBotAutomation((size_t)index, cfg);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_patchBotAutomation(JNIEnv* env, jclass, jint index, jstring jPatch) {
+static void JNICALL Jni_patchBotAutomation(JNIEnv* env, jclass, jint index, jstring jPatch) {
     auto& mgr = MultiBotManager::Get();
     auto& bots = mgr.GetBots();
     if (index < 0 || (size_t)index >= bots.size()) return;
@@ -574,30 +552,25 @@ Java_com_deepest_app_NativeBridge_patchBotAutomation(JNIEnv* env, jclass, jint i
     mgr.SetBotAutomation((size_t)index, next);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_setBotLuaScript(JNIEnv* env, jclass, jint index, jstring jScript) {
+static void JNICALL Jni_setBotLuaScript(JNIEnv* env, jclass, jint index, jstring jScript) {
     MultiBotManager::Get().SetBotLuaScript((size_t)index, Js(env, jScript));
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_deepest_app_NativeBridge_runBotLua(JNIEnv* env, jclass, jint index, jstring jScript) {
+static jboolean JNICALL Jni_runBotLua(JNIEnv* env, jclass, jint index, jstring jScript) {
     bool ok = MultiBotManager::Get().RunBotLua((size_t)index, Js(env, jScript));
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_stopBotLua(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_stopBotLua(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().StopBotLua((size_t)index);
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_deepest_app_NativeBridge_validateToken(JNIEnv* env, jclass, jstring jToken) {
+static jboolean JNICALL Jni_validateToken(JNIEnv* env, jclass, jstring jToken) {
     std::string err;
     return ParseTokenInput(Js(env, jToken), err).has_value() ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_generateGoogleLink(JNIEnv* env, jclass) {
+static jstring JNICALL Jni_generateGoogleLink(JNIEnv* env, jclass) {
     GoogleLoginLink link = GenerateGoogleLoginLink();
     std::string j = "{";
     j += "\"url\":\"" + JsonEscapeStr(link.url) + "\",";
@@ -609,35 +582,30 @@ Java_com_deepest_app_NativeBridge_generateGoogleLink(JNIEnv* env, jclass) {
     return JsOut(env, j);
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_fetchGoogleValidate(JNIEnv* env, jclass, jstring jUrl, jstring jRid,
+static jstring JNICALL Jni_fetchGoogleValidate(JNIEnv* env, jclass, jstring jUrl, jstring jRid,
                                                       jstring jWk) {
     return JsOut(env, FetchGoogleValidate(Js(env, jUrl), Js(env, jRid), Js(env, jWk)));
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_saveBots(JNIEnv* env, jclass) {
+static jstring JNICALL Jni_saveBots(JNIEnv* env, jclass) {
     std::string err;
     bool ok = StoreSaveBots(&err);
     std::string j = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"error\":\"" + JsonEscapeStr(err) + "\"}";
     return JsOut(env, j);
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_loadBots(JNIEnv* env, jclass) {
+static jstring JNICALL Jni_loadBots(JNIEnv* env, jclass) {
     std::string err;
     int loaded = StoreLoadBots(&err);
     std::string j = "{\"loaded\":" + std::to_string(loaded) + ",\"error\":\"" + JsonEscapeStr(err) + "\"}";
     return JsOut(env, j);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_setScreenSize(JNIEnv*, jclass, jint w, jint h) {
+static void JNICALL Jni_setScreenSize(JNIEnv*, jclass, jint w, jint h) {
     di::DiSetScreenSize(w, h);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_logBot(JNIEnv* env, jclass, jint index, jstring jMessage) {
+static void JNICALL Jni_logBot(JNIEnv* env, jclass, jint index, jstring jMessage) {
     auto& bots = MultiBotManager::Get().GetBots();
     if (index < 0 || (size_t)index >= bots.size()) return;
     if (bots[(size_t)index].runtime) bots[(size_t)index].runtime->Log(Js(env, jMessage));
@@ -664,13 +632,11 @@ void QueueItemDialog(jint index, jint itemId, jint count, bool trash) {
 }
 }  // namespace
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_dropItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
+static void JNICALL Jni_dropItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
     QueueItemDialog(index, itemId, count, false);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_trashItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
+static void JNICALL Jni_trashItem(JNIEnv*, jclass, jint index, jint itemId, jint count) {
     QueueItemDialog(index, itemId, count, true);
 }
 
@@ -711,18 +677,15 @@ void QueueWear(jint index, jint itemId, bool wear) {
 }
 }  // namespace
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_wearItem(JNIEnv*, jclass, jint index, jint itemId) {
+static void JNICALL Jni_wearItem(JNIEnv*, jclass, jint index, jint itemId) {
     QueueWear(index, itemId, true);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_unwearItem(JNIEnv*, jclass, jint index, jint itemId) {
+static void JNICALL Jni_unwearItem(JNIEnv*, jclass, jint index, jint itemId) {
     QueueWear(index, itemId, false);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_deepest_app_NativeBridge_clearBotDebugLog(JNIEnv*, jclass, jint index) {
+static void JNICALL Jni_clearBotDebugLog(JNIEnv*, jclass, jint index) {
     auto& mgr = MultiBotManager::Get();
     auto& bots = mgr.GetBots();
     if (index < 0 || static_cast<std::size_t>(index) >= bots.size()) return;
@@ -730,8 +693,7 @@ Java_com_deepest_app_NativeBridge_clearBotDebugLog(JNIEnv*, jclass, jint index) 
     if (bot.runtime) bot.runtime->ClearDebugLog();
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_deepest_app_NativeBridge_itemDbQuery(JNIEnv* env, jclass, jstring jQuery, jint offset, jint limit) {
+static jstring JNICALL Jni_itemDbQuery(JNIEnv* env, jclass, jstring jQuery, jint offset, jint limit) {
     std::string q = Js(env, jQuery);
     while (!q.empty() && ::isspace(static_cast<unsigned char>(q.front()))) q.erase(q.begin());
     while (!q.empty() && ::isspace(static_cast<unsigned char>(q.back()))) q.pop_back();
@@ -762,4 +724,60 @@ Java_com_deepest_app_NativeBridge_itemDbQuery(JNIEnv* env, jclass, jstring jQuer
     }
     out += "]}";
     return JsOut(env, out);
+}
+
+namespace {
+const JNINativeMethod kNativeMethods[] = {
+    {"init", "(Ljava/lang/String;Ljava/lang/String;)Z", reinterpret_cast<void*>(Jni_init)},
+    {"snapshot", "()Ljava/lang/String;", reinterpret_cast<void*>(Jni_snapshot)},
+    {"addBot", "(Ljava/lang/String;Ljava/lang/String;)I", reinterpret_cast<void*>(Jni_addBot)},
+    {"addGrowIdBot", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", reinterpret_cast<void*>(Jni_addGrowIdBot)},
+    {"setBotConfig", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotConfig)},
+    {"removeBot", "(I)V", reinterpret_cast<void*>(Jni_removeBot)},
+    {"startBot", "(I)V", reinterpret_cast<void*>(Jni_startBot)},
+    {"stopBot", "(I)V", reinterpret_cast<void*>(Jni_stopBot)},
+    {"stopAll", "()V", reinterpret_cast<void*>(Jni_stopAll)},
+    {"warpBot", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_warpBot)},
+    {"leaveBot", "(I)V", reinterpret_cast<void*>(Jni_leaveBot)},
+    {"moveBot", "(III)V", reinterpret_cast<void*>(Jni_moveBot)},
+    {"interactBot", "(I)V", reinterpret_cast<void*>(Jni_interactBot)},
+    {"setBotAutomation", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotAutomation)},
+    {"patchBotAutomation", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_patchBotAutomation)},
+    {"setBotLuaScript", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotLuaScript)},
+    {"runBotLua", "(ILjava/lang/String;)Z", reinterpret_cast<void*>(Jni_runBotLua)},
+    {"stopBotLua", "(I)V", reinterpret_cast<void*>(Jni_stopBotLua)},
+    {"validateToken", "(Ljava/lang/String;)Z", reinterpret_cast<void*>(Jni_validateToken)},
+    {"generateGoogleLink", "()Ljava/lang/String;", reinterpret_cast<void*>(Jni_generateGoogleLink)},
+    {"fetchGoogleValidate", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(Jni_fetchGoogleValidate)},
+    {"saveBots", "()Ljava/lang/String;", reinterpret_cast<void*>(Jni_saveBots)},
+    {"loadBots", "()Ljava/lang/String;", reinterpret_cast<void*>(Jni_loadBots)},
+    {"setScreenSize", "(II)V", reinterpret_cast<void*>(Jni_setScreenSize)},
+    {"logBot", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_logBot)},
+    {"dropItem", "(III)V", reinterpret_cast<void*>(Jni_dropItem)},
+    {"trashItem", "(III)V", reinterpret_cast<void*>(Jni_trashItem)},
+    {"wearItem", "(II)V", reinterpret_cast<void*>(Jni_wearItem)},
+    {"unwearItem", "(II)V", reinterpret_cast<void*>(Jni_unwearItem)},
+    {"itemDbQuery", "(Ljava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(Jni_itemDbQuery)},
+    {"clearBotDebugLog", "(I)V", reinterpret_cast<void*>(Jni_clearBotDebugLog)},
+};
+}  // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    di::android::JniSetVm(vm);
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) return JNI_ERR;
+    di::android::JniCacheClasses(env);
+    jclass cls = env->FindClass("com/deepest/app/NativeBridge");
+    if (!cls) {
+        env->ExceptionClear();
+        return JNI_ERR;
+    }
+    const jint reg = env->RegisterNatives(
+        cls, kNativeMethods, sizeof(kNativeMethods) / sizeof(kNativeMethods[0]));
+    env->DeleteLocalRef(cls);
+    if (reg != JNI_OK) {
+        env->ExceptionClear();
+        return JNI_ERR;
+    }
+    return JNI_VERSION_1_6;
 }

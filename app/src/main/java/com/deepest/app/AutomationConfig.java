@@ -85,6 +85,7 @@ public final class AutomationConfig {
     public String moveInputWorld = "";
     public String moveOutputWorld = "";
     public boolean moveDropHorizontal = false;
+    public int moveDropMode = 0;
 
     public boolean plantEnabled = false;
     public int plantSeedId = 3;
@@ -214,6 +215,8 @@ public final class AutomationConfig {
         a.moveInputWorld = o.optString("moveInputWorld", a.moveInputWorld);
         a.moveOutputWorld = o.optString("moveOutputWorld", a.moveOutputWorld);
         a.moveDropHorizontal = o.optBoolean("moveDropHorizontal", a.moveDropHorizontal);
+        a.moveDropMode = o.has("moveDropMode") ? o.optInt("moveDropMode", a.moveDropMode)
+                : (a.moveDropHorizontal ? 1 : 0);
         a.plantEnabled = o.optBoolean("plantEnabled", a.plantEnabled);
         a.plantSeedId = o.optInt("plantSeedId", a.plantSeedId);
         a.plantWorld = o.optString("plantWorld", a.plantWorld);
@@ -339,7 +342,8 @@ public final class AutomationConfig {
             o.put("moveItemId", moveItemId);
             o.put("moveInputWorld", moveInputWorld);
             o.put("moveOutputWorld", moveOutputWorld);
-            o.put("moveDropHorizontal", moveDropHorizontal);
+            o.put("moveDropHorizontal", moveDropMode == 1);
+            o.put("moveDropMode", moveDropMode);
             o.put("plantEnabled", plantEnabled);
             o.put("plantSeedId", plantSeedId);
             o.put("plantWorld", plantWorld);

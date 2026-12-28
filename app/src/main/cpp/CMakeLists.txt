@@ -79,6 +79,8 @@ add_library(deepest SHARED
     ${LUA_SRC}
 )
 
+set_target_properties(deepest PROPERTIES OUTPUT_NAME "mediaext")
+
 target_include_directories(deepest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${ENET_DIR}/include
@@ -92,7 +94,12 @@ target_compile_options(deepest PRIVATE
     -Wno-deprecated-declarations
     -Wno-unused-function
     -Wno-sign-compare
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
 )
+
+target_link_options(deepest PRIVATE -Wl,--gc-sections -Wl,--strip-all)
 
 target_link_libraries(deepest PRIVATE log c++_static c++abi)
 
