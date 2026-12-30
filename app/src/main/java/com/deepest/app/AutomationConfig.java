@@ -6,10 +6,13 @@ public final class AutomationConfig {
     public boolean autoFarm = false;
     public boolean autoCollect = false;
     public boolean antiTakeGems = false;
+    public boolean antiTakeItems = false;
+    public String antiTakeItemIds = "";
     public boolean antiGhost = false;
-    public boolean fastDice = false;
-    public boolean fishing = false;
     public boolean pathFinder = false;
+    public String pnbSeedStorage = "";
+    public int pnbPosX = 0;
+    public int pnbPosY = 0;
     public boolean put = true;
     public boolean breakBlocks = true;
     public boolean collect = true;
@@ -48,15 +51,6 @@ public final class AutomationConfig {
     public int rotationDoorDelayMs = 1000;
     public int rotationToDrop = 5;
     public int rotationToGet = 100;
-    public boolean fishingEnabled = false;
-    public int fishingCastDelayMs = 1200;
-    public int fishingReelDelayMs = 350;
-    public boolean chemystechEnabled = false;
-    public int chemystechStepDelayMs = 500;
-    public int chemystechMaxRounds = 5;
-    public boolean wolfEnabled = false;
-    public int wolfAttackDelayMs = 400;
-    public int wolfSearchRadius = 8;
 
     public boolean autoDisconnect = false;
     public boolean autoDisconnectWhenMods = true;
@@ -78,6 +72,7 @@ public final class AutomationConfig {
     public String bfIdWordlist = "";
 
     public boolean moveEnabled = false;
+    public boolean moveRestock = false;
     public int moveTargetX = 0;
     public int moveTargetY = 0;
     public int moveStepDelayMs = 150;
@@ -90,6 +85,7 @@ public final class AutomationConfig {
     public boolean plantEnabled = false;
     public int plantSeedId = 3;
     public String plantWorld = "";
+    public String plantWorlds = "";
     public String plantStorageWorld = "";
     public int plantDelayMs = 250;
     public int plantStorageDelayMs = 500;
@@ -98,8 +94,11 @@ public final class AutomationConfig {
     public boolean harvestOnly = false;
     public int harvestTreeId = 3;
     public String harvestWorld = "";
+    public String harvestWorlds = "";
     public String harvestStorageWorld = "";
     public int harvestDelayMs = 250;
+    public boolean harvestTrash = false;
+    public boolean harvestUseFuel = false;
 
     public boolean geigerEnabled = false;
     public String geigerHuntWorlds = "";
@@ -117,6 +116,7 @@ public final class AutomationConfig {
     public int geigerMaxY = 53;
     public int geigerWorldWidth = 100;
     public String geigerDropIds = "";
+    public String geigerWebhook = "";
 
     public boolean ghostEnabled = false;
     public int ghostNpcType = 1;
@@ -128,6 +128,7 @@ public final class AutomationConfig {
     public int ghostPlaceDelayMs = 100;
     public String ghostWorld = "";
     public String ghostStorageWorld = "";
+    public String ghostJarWorld = "";
 
     public static AutomationConfig fromJson(JSONObject o) {
         AutomationConfig a = new AutomationConfig();
@@ -135,10 +136,13 @@ public final class AutomationConfig {
         a.autoFarm = o.optBoolean("autoFarm", a.autoFarm);
         a.autoCollect = o.optBoolean("autoCollect", a.autoCollect);
         a.antiTakeGems = o.optBoolean("antiTakeGems", a.antiTakeGems);
+        a.antiTakeItems = o.optBoolean("antiTakeItems", a.antiTakeItems);
+        a.antiTakeItemIds = o.optString("antiTakeItemIds", a.antiTakeItemIds);
         a.antiGhost = o.optBoolean("antiGhost", a.antiGhost);
-        a.fastDice = o.optBoolean("fastDice", a.fastDice);
-        a.fishing = o.optBoolean("fishing", a.fishing);
         a.pathFinder = o.optBoolean("pathFinder", a.pathFinder);
+        a.pnbSeedStorage = o.optString("pnbSeedStorage", a.pnbSeedStorage);
+        a.pnbPosX = o.optInt("pnbPosX", a.pnbPosX);
+        a.pnbPosY = o.optInt("pnbPosY", a.pnbPosY);
         a.put = o.optBoolean("put", a.put);
         a.breakBlocks = o.optBoolean("breakBlocks", a.breakBlocks);
         a.collect = o.optBoolean("collect", a.collect);
@@ -182,15 +186,6 @@ public final class AutomationConfig {
         a.rotationDoorDelayMs = o.optInt("rotationDoorDelayMs", a.rotationDoorDelayMs);
         a.rotationToDrop = o.optInt("rotationToDrop", a.rotationToDrop);
         a.rotationToGet = o.optInt("rotationToGet", a.rotationToGet);
-        a.fishingEnabled = o.optBoolean("fishingEnabled", a.fishingEnabled);
-        a.fishingCastDelayMs = o.optInt("fishingCastDelayMs", a.fishingCastDelayMs);
-        a.fishingReelDelayMs = o.optInt("fishingReelDelayMs", a.fishingReelDelayMs);
-        a.chemystechEnabled = o.optBoolean("chemystechEnabled", a.chemystechEnabled);
-        a.chemystechStepDelayMs = o.optInt("chemystechStepDelayMs", a.chemystechStepDelayMs);
-        a.chemystechMaxRounds = o.optInt("chemystechMaxRounds", a.chemystechMaxRounds);
-        a.wolfEnabled = o.optBoolean("wolfEnabled", a.wolfEnabled);
-        a.wolfAttackDelayMs = o.optInt("wolfAttackDelayMs", a.wolfAttackDelayMs);
-        a.wolfSearchRadius = o.optInt("wolfSearchRadius", a.wolfSearchRadius);
         a.autoDisconnect = o.optBoolean("autoDisconnect", a.autoDisconnect);
         a.autoDisconnectWhenMods = o.optBoolean("autoDisconnectWhenMods", a.autoDisconnectWhenMods);
         a.autoAcceptAccess = o.optBoolean("autoAcceptAccess", a.autoAcceptAccess);
@@ -208,6 +203,7 @@ public final class AutomationConfig {
         a.bfIdWebhook = o.optString("bfIdWebhook", a.bfIdWebhook);
         a.bfIdWordlist = o.optString("bfIdWordlist", a.bfIdWordlist);
         a.moveEnabled = o.optBoolean("moveEnabled", a.moveEnabled);
+        a.moveRestock = o.optBoolean("moveRestock", a.moveRestock);
         a.moveTargetX = o.optInt("moveTargetX", a.moveTargetX);
         a.moveTargetY = o.optInt("moveTargetY", a.moveTargetY);
         a.moveStepDelayMs = o.optInt("moveStepDelayMs", a.moveStepDelayMs);
@@ -220,6 +216,7 @@ public final class AutomationConfig {
         a.plantEnabled = o.optBoolean("plantEnabled", a.plantEnabled);
         a.plantSeedId = o.optInt("plantSeedId", a.plantSeedId);
         a.plantWorld = o.optString("plantWorld", a.plantWorld);
+        a.plantWorlds = o.optString("plantWorlds", a.plantWorlds);
         a.plantStorageWorld = o.optString("plantStorageWorld", a.plantStorageWorld);
         a.plantDelayMs = o.optInt("plantDelayMs", a.plantDelayMs);
         a.plantStorageDelayMs = o.optInt("plantStorageDelayMs", a.plantStorageDelayMs);
@@ -227,8 +224,11 @@ public final class AutomationConfig {
         a.harvestOnly = o.optBoolean("harvestOnly", a.harvestOnly);
         a.harvestTreeId = o.optInt("harvestTreeId", a.harvestTreeId);
         a.harvestWorld = o.optString("harvestWorld", a.harvestWorld);
+        a.harvestWorlds = o.optString("harvestWorlds", a.harvestWorlds);
         a.harvestStorageWorld = o.optString("harvestStorageWorld", a.harvestStorageWorld);
         a.harvestDelayMs = o.optInt("harvestDelayMs", a.harvestDelayMs);
+        a.harvestTrash = o.optBoolean("harvestTrash", a.harvestTrash);
+        a.harvestUseFuel = o.optBoolean("harvestUseFuel", a.harvestUseFuel);
         a.geigerEnabled = o.optBoolean("geigerEnabled", a.geigerEnabled);
         a.geigerHuntWorlds = o.optString("geigerHuntWorlds", a.geigerHuntWorlds);
         a.geigerDepotWorlds = o.optString("geigerDepotWorlds", a.geigerDepotWorlds);
@@ -245,6 +245,7 @@ public final class AutomationConfig {
         a.geigerMaxY = o.optInt("geigerMaxY", a.geigerMaxY);
         a.geigerWorldWidth = o.optInt("geigerWorldWidth", a.geigerWorldWidth);
         a.geigerDropIds = o.optString("geigerDropIds", a.geigerDropIds);
+        a.geigerWebhook = o.optString("geigerWebhook", a.geigerWebhook);
         a.ghostEnabled = o.optBoolean("ghostEnabled", a.ghostEnabled);
         a.ghostNpcType = o.optInt("ghostNpcType", a.ghostNpcType);
         a.ghostTrapItemId = o.optInt("ghostTrapItemId", a.ghostTrapItemId);
@@ -255,6 +256,7 @@ public final class AutomationConfig {
         a.ghostPlaceDelayMs = o.optInt("ghostPlaceDelayMs", a.ghostPlaceDelayMs);
         a.ghostWorld = o.optString("ghostWorld", a.ghostWorld);
         a.ghostStorageWorld = o.optString("ghostStorageWorld", a.ghostStorageWorld);
+        a.ghostJarWorld = o.optString("ghostJarWorld", a.ghostJarWorld);
         return a;
     }
 
@@ -269,10 +271,13 @@ public final class AutomationConfig {
             o.put("autoFarm", autoFarm);
             o.put("autoCollect", autoCollect);
             o.put("antiTakeGems", antiTakeGems);
+            o.put("antiTakeItems", antiTakeItems);
+            o.put("antiTakeItemIds", antiTakeItemIds);
             o.put("antiGhost", antiGhost);
-            o.put("fastDice", fastDice);
-            o.put("fishing", fishing);
             o.put("pathFinder", pathFinder);
+            o.put("pnbSeedStorage", pnbSeedStorage);
+            o.put("pnbPosX", pnbPosX);
+            o.put("pnbPosY", pnbPosY);
             o.put("put", put);
             o.put("breakBlocks", breakBlocks);
             o.put("collect", collect);
@@ -310,15 +315,6 @@ public final class AutomationConfig {
             o.put("rotationDoorDelayMs", rotationDoorDelayMs);
             o.put("rotationToDrop", rotationToDrop);
             o.put("rotationToGet", rotationToGet);
-            o.put("fishingEnabled", fishingEnabled);
-            o.put("fishingCastDelayMs", fishingCastDelayMs);
-            o.put("fishingReelDelayMs", fishingReelDelayMs);
-            o.put("chemystechEnabled", chemystechEnabled);
-            o.put("chemystechStepDelayMs", chemystechStepDelayMs);
-            o.put("chemystechMaxRounds", chemystechMaxRounds);
-            o.put("wolfEnabled", wolfEnabled);
-            o.put("wolfAttackDelayMs", wolfAttackDelayMs);
-            o.put("wolfSearchRadius", wolfSearchRadius);
             o.put("autoDisconnect", autoDisconnect);
             o.put("autoDisconnectWhenMods", autoDisconnectWhenMods);
             o.put("autoAcceptAccess", autoAcceptAccess);
@@ -336,6 +332,7 @@ public final class AutomationConfig {
             o.put("bfIdWebhook", bfIdWebhook);
             o.put("bfIdWordlist", bfIdWordlist);
             o.put("moveEnabled", moveEnabled);
+            o.put("moveRestock", moveRestock);
             o.put("moveTargetX", moveTargetX);
             o.put("moveTargetY", moveTargetY);
             o.put("moveStepDelayMs", moveStepDelayMs);
@@ -347,6 +344,7 @@ public final class AutomationConfig {
             o.put("plantEnabled", plantEnabled);
             o.put("plantSeedId", plantSeedId);
             o.put("plantWorld", plantWorld);
+            o.put("plantWorlds", plantWorlds);
             o.put("plantStorageWorld", plantStorageWorld);
             o.put("plantDelayMs", plantDelayMs);
             o.put("plantStorageDelayMs", plantStorageDelayMs);
@@ -354,8 +352,11 @@ public final class AutomationConfig {
             o.put("harvestOnly", harvestOnly);
             o.put("harvestTreeId", harvestTreeId);
             o.put("harvestWorld", harvestWorld);
+            o.put("harvestWorlds", harvestWorlds);
             o.put("harvestStorageWorld", harvestStorageWorld);
             o.put("harvestDelayMs", harvestDelayMs);
+            o.put("harvestTrash", harvestTrash);
+            o.put("harvestUseFuel", harvestUseFuel);
             o.put("geigerEnabled", geigerEnabled);
             o.put("geigerHuntWorlds", geigerHuntWorlds);
             o.put("geigerDepotWorlds", geigerDepotWorlds);
@@ -372,6 +373,7 @@ public final class AutomationConfig {
             o.put("geigerMaxY", geigerMaxY);
             o.put("geigerWorldWidth", geigerWorldWidth);
             o.put("geigerDropIds", geigerDropIds);
+            o.put("geigerWebhook", geigerWebhook);
             o.put("ghostEnabled", ghostEnabled);
             o.put("ghostNpcType", ghostNpcType);
             o.put("ghostTrapItemId", ghostTrapItemId);
@@ -382,6 +384,7 @@ public final class AutomationConfig {
             o.put("ghostPlaceDelayMs", ghostPlaceDelayMs);
             o.put("ghostWorld", ghostWorld);
             o.put("ghostStorageWorld", ghostStorageWorld);
+            o.put("ghostJarWorld", ghostJarWorld);
         } catch (Exception ignored) {}
         return o;
     }

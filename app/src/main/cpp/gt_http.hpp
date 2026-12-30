@@ -36,6 +36,7 @@ public:
                       const std::vector<std::pair<std::string, std::string>>& headers = {});
 
     void ClearCookies() { cookies_.clear(); }
+    void SetProxy(const std::string& proxy) { proxy_ = proxy; }
 
 private:
     HttpResponse Request(const wchar_t* method, const std::string& url, const std::string& body,
@@ -43,6 +44,7 @@ private:
     std::string CookieHeaderFor(const std::string& url) const;
     void StoreCookies(const std::string& url, const HttpResponse& resp);
     void* session_ = nullptr;
+    std::string proxy_;
     std::vector<HttpCookie> cookies_;
 };
 

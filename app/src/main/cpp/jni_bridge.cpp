@@ -37,8 +37,10 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
         j += "\""; j += k; j += "\":\""; j += JsonEscapeStr(v); j += "\",";
     };
     B("autoFarm", a.autoFarm); B("autoCollect", a.autoCollect); B("antiTakeGems", a.antiTakeGems);
+    B("antiTakeItems", a.antiTakeItems); S("antiTakeItemIds", a.antiTakeItemIds);
     B("antiGhost", a.antiGhost);
-    B("fastDice", a.fastDice); B("fishing", a.fishing); B("pathFinder", a.pathFinder);
+    B("pathFinder", a.pathFinder); S("pnbSeedStorage", a.pnbSeedStorage);
+    I("pnbPosX", a.pnbPosX); I("pnbPosY", a.pnbPosY);
     B("put", a.put); B("breakBlocks", a.breakBlocks); B("collect", a.collect);
     I("itemId", a.itemId); I("punchDelayMs", a.punchDelayMs); I("placeDelayMs", a.placeDelayMs);
     I("collectRadius", a.collectRadius); I("collectDelayMs", a.collectDelayMs);
@@ -63,11 +65,6 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     B("rotationDropWTW", a.rotationDropWTW); I("rotationDropTileId", a.rotationDropTileId);
     I("rotationDoorBlockId", a.rotationDoorBlockId); I("rotationDoorDelayMs", a.rotationDoorDelayMs);
     I("rotationToDrop", a.rotationToDrop); I("rotationToGet", a.rotationToGet);
-    B("fishingEnabled", a.fishingEnabled); I("fishingCastDelayMs", a.fishingCastDelayMs);
-    I("fishingReelDelayMs", a.fishingReelDelayMs); B("chemystechEnabled", a.chemystechEnabled);
-    I("chemystechStepDelayMs", a.chemystechStepDelayMs); I("chemystechMaxRounds", a.chemystechMaxRounds);
-    B("wolfEnabled", a.wolfEnabled); I("wolfAttackDelayMs", a.wolfAttackDelayMs);
-    I("wolfSearchRadius", a.wolfSearchRadius);
     B("autoDisconnect", a.autoDisconnect); B("autoDisconnectWhenMods", a.autoDisconnectWhenMods);
     B("autoAcceptAccess", a.autoAcceptAccess); B("autoLeave", a.autoLeave); I("debugMask", a.debugMask);
     B("autoReconnect", a.autoReconnect);
@@ -76,18 +73,18 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     S("spamText3", a.spamText3); S("spamText4", a.spamText4);
     B("bfIdEnabled", a.bfIdEnabled); S("bfIdWorld", a.bfIdWorld);
     S("bfIdWebhook", a.bfIdWebhook); S("bfIdWordlist", a.bfIdWordlist);
-    B("moveEnabled", a.moveEnabled); I("moveTargetX", a.moveTargetX);
+    B("moveEnabled", a.moveEnabled); B("moveRestock", a.moveRestock); I("moveTargetX", a.moveTargetX);
     I("moveTargetY", a.moveTargetY); I("moveStepDelayMs", a.moveStepDelayMs);
     I("moveItemId", a.moveItemId); S("moveInputWorld", a.moveInputWorld);
     S("moveOutputWorld", a.moveOutputWorld); B("moveDropHorizontal", a.moveDropMode == 1);
     I("moveDropMode", a.moveDropMode);
     B("plantEnabled", a.plantEnabled); I("plantSeedId", a.plantSeedId);
-    S("plantWorld", a.plantWorld); S("plantStorageWorld", a.plantStorageWorld);
+    S("plantWorld", a.plantWorld); S("plantWorlds", a.plantWorlds); S("plantStorageWorld", a.plantStorageWorld);
     I("plantDelayMs", a.plantDelayMs); I("plantStorageDelayMs", a.plantStorageDelayMs);
     B("harvestEnabled", a.harvestEnabled); B("harvestOnly", a.harvestOnly);
     I("harvestTreeId", a.harvestTreeId);
-    S("harvestWorld", a.harvestWorld); S("harvestStorageWorld", a.harvestStorageWorld);
-    I("harvestDelayMs", a.harvestDelayMs);
+    S("harvestWorld", a.harvestWorld); S("harvestWorlds", a.harvestWorlds); S("harvestStorageWorld", a.harvestStorageWorld);
+    I("harvestDelayMs", a.harvestDelayMs); B("harvestTrash", a.harvestTrash); B("harvestUseFuel", a.harvestUseFuel);
     B("geigerEnabled", a.geigerEnabled); S("geigerHuntWorlds", a.geigerHuntWorlds);
     S("geigerDepotWorlds", a.geigerDepotWorlds); S("geigerPickupWorlds", a.geigerPickupWorlds);
     I("geigerItemId", a.geigerItemId); B("geigerWear", a.geigerWear);
@@ -96,11 +93,12 @@ std::string AutomationToJson(const BotAutomationConfig& a) {
     I("geigerPickupScanMs", a.geigerPickupScanMs); I("geigerPickupEmptyScans", a.geigerPickupEmptyScans);
     I("geigerMinY", a.geigerMinY); I("geigerMaxY", a.geigerMaxY);
     I("geigerWorldWidth", a.geigerWorldWidth); S("geigerDropIds", a.geigerDropIds);
+    S("geigerWebhook", a.geigerWebhook);
     B("ghostEnabled", a.ghostEnabled); I("ghostNpcType", a.ghostNpcType);
     I("ghostTrapItemId", a.ghostTrapItemId); I("ghostRewardItemId", a.ghostRewardItemId);
     I("ghostPlaceOffsetY", a.ghostPlaceOffsetY); I("ghostMoveDelayMs", a.ghostMoveDelayMs);
     I("ghostPunchDelayMs", a.ghostPunchDelayMs); I("ghostPlaceDelayMs", a.ghostPlaceDelayMs);
-    S("ghostWorld", a.ghostWorld); S("ghostStorageWorld", a.ghostStorageWorld);
+    S("ghostWorld", a.ghostWorld); S("ghostStorageWorld", a.ghostStorageWorld); S("ghostJarWorld", a.ghostJarWorld);
     if (!j.empty() && j.back() == ',') j.pop_back();
     j += "}";
     return j;
@@ -112,10 +110,13 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.autoFarm = JsonBool(m, "autoFarm", a.autoFarm);
     a.autoCollect = JsonBool(m, "autoCollect", a.autoCollect);
     a.antiTakeGems = JsonBool(m, "antiTakeGems", a.antiTakeGems);
+    a.antiTakeItems = JsonBool(m, "antiTakeItems", a.antiTakeItems);
+    a.antiTakeItemIds = JsonStr(m, "antiTakeItemIds", a.antiTakeItemIds);
     a.antiGhost = JsonBool(m, "antiGhost", a.antiGhost);
-    a.fastDice = JsonBool(m, "fastDice", a.fastDice);
-    a.fishing = JsonBool(m, "fishing", a.fishing);
     a.pathFinder = JsonBool(m, "pathFinder", a.pathFinder);
+    a.pnbSeedStorage = JsonStr(m, "pnbSeedStorage", a.pnbSeedStorage);
+    a.pnbPosX = JsonInt(m, "pnbPosX", a.pnbPosX);
+    a.pnbPosY = JsonInt(m, "pnbPosY", a.pnbPosY);
     a.put = JsonBool(m, "put", a.put);
     a.breakBlocks = JsonBool(m, "breakBlocks", a.breakBlocks);
     a.collect = JsonBool(m, "collect", a.collect);
@@ -164,15 +165,6 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.rotationDoorDelayMs = JsonInt(m, "rotationDoorDelayMs", a.rotationDoorDelayMs);
     a.rotationToDrop = JsonInt(m, "rotationToDrop", a.rotationToDrop);
     a.rotationToGet = JsonInt(m, "rotationToGet", a.rotationToGet);
-    a.fishingEnabled = JsonBool(m, "fishingEnabled", a.fishingEnabled);
-    a.fishingCastDelayMs = JsonInt(m, "fishingCastDelayMs", a.fishingCastDelayMs);
-    a.fishingReelDelayMs = JsonInt(m, "fishingReelDelayMs", a.fishingReelDelayMs);
-    a.chemystechEnabled = JsonBool(m, "chemystechEnabled", a.chemystechEnabled);
-    a.chemystechStepDelayMs = JsonInt(m, "chemystechStepDelayMs", a.chemystechStepDelayMs);
-    a.chemystechMaxRounds = JsonInt(m, "chemystechMaxRounds", a.chemystechMaxRounds);
-    a.wolfEnabled = JsonBool(m, "wolfEnabled", a.wolfEnabled);
-    a.wolfAttackDelayMs = JsonInt(m, "wolfAttackDelayMs", a.wolfAttackDelayMs);
-    a.wolfSearchRadius = JsonInt(m, "wolfSearchRadius", a.wolfSearchRadius);
     a.autoDisconnect = JsonBool(m, "autoDisconnect", a.autoDisconnect);
     a.autoDisconnectWhenMods = JsonBool(m, "autoDisconnectWhenMods", a.autoDisconnectWhenMods);
     a.autoAcceptAccess = JsonBool(m, "autoAcceptAccess", a.autoAcceptAccess);
@@ -190,6 +182,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.bfIdWebhook = JsonStr(m, "bfIdWebhook", a.bfIdWebhook);
     a.bfIdWordlist = JsonStr(m, "bfIdWordlist", a.bfIdWordlist);
     a.moveEnabled = JsonBool(m, "moveEnabled", a.moveEnabled);
+    a.moveRestock = JsonBool(m, "moveRestock", a.moveRestock);
     a.moveTargetX = JsonInt(m, "moveTargetX", a.moveTargetX);
     a.moveTargetY = JsonInt(m, "moveTargetY", a.moveTargetY);
     a.moveStepDelayMs = JsonInt(m, "moveStepDelayMs", a.moveStepDelayMs);
@@ -201,6 +194,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.plantEnabled = JsonBool(m, "plantEnabled", a.plantEnabled);
     a.plantSeedId = JsonInt(m, "plantSeedId", a.plantSeedId);
     a.plantWorld = JsonStr(m, "plantWorld", a.plantWorld);
+    a.plantWorlds = JsonStr(m, "plantWorlds", a.plantWorlds);
     a.plantStorageWorld = JsonStr(m, "plantStorageWorld", a.plantStorageWorld);
     a.plantDelayMs = JsonInt(m, "plantDelayMs", a.plantDelayMs);
     a.plantStorageDelayMs = JsonInt(m, "plantStorageDelayMs", a.plantStorageDelayMs);
@@ -208,8 +202,11 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.harvestOnly = JsonBool(m, "harvestOnly", a.harvestOnly);
     a.harvestTreeId = JsonInt(m, "harvestTreeId", a.harvestTreeId);
     a.harvestWorld = JsonStr(m, "harvestWorld", a.harvestWorld);
+    a.harvestWorlds = JsonStr(m, "harvestWorlds", a.harvestWorlds);
     a.harvestStorageWorld = JsonStr(m, "harvestStorageWorld", a.harvestStorageWorld);
     a.harvestDelayMs = JsonInt(m, "harvestDelayMs", a.harvestDelayMs);
+    a.harvestTrash = JsonBool(m, "harvestTrash", a.harvestTrash);
+    a.harvestUseFuel = JsonBool(m, "harvestUseFuel", a.harvestUseFuel);
     a.geigerEnabled = JsonBool(m, "geigerEnabled", a.geigerEnabled);
     a.geigerHuntWorlds = JsonStr(m, "geigerHuntWorlds", a.geigerHuntWorlds);
     a.geigerDepotWorlds = JsonStr(m, "geigerDepotWorlds", a.geigerDepotWorlds);
@@ -226,6 +223,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.geigerMaxY = JsonInt(m, "geigerMaxY", a.geigerMaxY);
     a.geigerWorldWidth = JsonInt(m, "geigerWorldWidth", a.geigerWorldWidth);
     a.geigerDropIds = JsonStr(m, "geigerDropIds", a.geigerDropIds);
+    a.geigerWebhook = JsonStr(m, "geigerWebhook", a.geigerWebhook);
     a.ghostEnabled = JsonBool(m, "ghostEnabled", a.ghostEnabled);
     a.ghostNpcType = JsonInt(m, "ghostNpcType", a.ghostNpcType);
     a.ghostTrapItemId = JsonInt(m, "ghostTrapItemId", a.ghostTrapItemId);
@@ -236,6 +234,7 @@ BotAutomationConfig AutomationFromJson(const std::string& json) {
     a.ghostPlaceDelayMs = JsonInt(m, "ghostPlaceDelayMs", a.ghostPlaceDelayMs);
     a.ghostWorld = JsonStr(m, "ghostWorld", a.ghostWorld);
     a.ghostStorageWorld = JsonStr(m, "ghostStorageWorld", a.ghostStorageWorld);
+    a.ghostJarWorld = JsonStr(m, "ghostJarWorld", a.ghostJarWorld);
     return a;
 }
 
@@ -266,6 +265,7 @@ BotAutomationConfig ApplyAutomationPatch(const BotAutomationConfig& cur, const s
 
 std::string BuildSnapshot() {
     auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
     mgr.SyncDisplayNames();
     auto& bots = mgr.GetBots();
     std::string j = "{\"bots\":[";
@@ -277,7 +277,7 @@ std::string BuildSnapshot() {
         int tileX = 0, tileY = 0;
         float posX = 0.0f, posY = 0.0f;
         bool hasPos = false;
-        std::string status = "Idle", world, error, luaStatus = "Idle";
+        std::string status = "Idle", world, error, luaStatus = "Idle", moduleStatus;
         std::string growId;
         std::string playtime;
         int level = 0;
@@ -302,6 +302,7 @@ std::string BuildSnapshot() {
             gems = bot.runtime->gems;
             ping = bot.runtime->ping;
             status = bot.runtime->status;
+            moduleStatus = bot.runtime->moduleStatus;
             world = bot.runtime->world;
             error = bot.runtime->error;
             luaStatus = bot.runtime->luaStatus;
@@ -337,6 +338,7 @@ std::string BuildSnapshot() {
         j += "\"username\":\"" + JsonEscapeStr(bot.username) + "\",";
         j += "\"password\":\"" + JsonEscapeStr(bot.password) + "\",";
         j += "\"targetWorld\":\"" + JsonEscapeStr(bot.targetWorld) + "\",";
+        j += "\"proxy\":\"" + JsonEscapeStr(bot.proxy) + "\",";
         j += "\"luaScript\":\"" + JsonEscapeStr(bot.luaScript) + "\",";
         j += "\"automation\":" + AutomationToJson(bot.automation) + ",";
         j += "\"runtime\":{";
@@ -344,6 +346,7 @@ std::string BuildSnapshot() {
         j += "\"luaRunning\":" + std::string(luaRunning ? "true" : "false") + ",";
         j += "\"inWorld\":" + std::string(inWorld ? "true" : "false") + ",";
         j += "\"status\":\"" + JsonEscapeStr(status) + "\",";
+        j += "\"moduleStatus\":\"" + JsonEscapeStr(moduleStatus) + "\",";
         j += "\"world\":\"" + JsonEscapeStr(world) + "\",";
         j += "\"error\":\"" + JsonEscapeStr(error) + "\",";
         j += "\"luaStatus\":\"" + JsonEscapeStr(luaStatus) + "\",";
@@ -446,7 +449,23 @@ std::string BuildSnapshot() {
         j += "]}";
         j += "}";
     }
-    j += "]}";
+    j += "],";
+    {
+        std::string gStatus = "Idle";
+        std::vector<std::string> gLogs;
+        if (auto grt = mgr.GetGlobalLuaRuntime()) {
+            std::lock_guard<std::mutex> lk(grt->mu);
+            gStatus = grt->luaStatus;
+            gLogs.assign(grt->logs.begin(), grt->logs.end());
+        }
+        j += "\"globalLua\":{\"status\":\"" + JsonEscapeStr(gStatus) + "\",\"logs\":[";
+        for (std::size_t k = 0; k < gLogs.size(); ++k) {
+            if (k) j += ",";
+            j += "\"" + JsonEscapeStr(gLogs[k]) + "\"";
+        }
+        j += "]}";
+    }
+    j += "}";
     {
         static std::uint64_t lastWrite = 0;
         auto now = static_cast<std::uint64_t>(
@@ -485,21 +504,26 @@ static jstring JNICALL Jni_snapshot(JNIEnv* env, jclass) {
 }
 
 static jint JNICALL Jni_addBot(JNIEnv* env, jclass, jstring jName, jstring jToken) {
-    auto& mgr = MultiBotManager::Get();
-    mgr.AddBot(Js(env, jName), Js(env, jToken));
-    return (jint)(mgr.GetBots().size() - 1);
+    return (jint)MultiBotManager::Get().AddBot(Js(env, jName), Js(env, jToken));
 }
 
 static jint JNICALL Jni_addGrowIdBot(JNIEnv* env, jclass, jstring jName, jstring jUser, jstring jPass) {
-    auto& mgr = MultiBotManager::Get();
-    mgr.AddGrowIdBot(Js(env, jName), Js(env, jUser), Js(env, jPass));
-    return (jint)(mgr.GetBots().size() - 1);
+    return (jint)MultiBotManager::Get().AddGrowIdBot(Js(env, jName), Js(env, jUser), Js(env, jPass));
 }
 
 static void JNICALL Jni_setBotConfig(JNIEnv* env, jclass, jint index, jstring jName, jstring jMode,
                                                jstring jToken, jstring jUser, jstring jPass, jstring jTarget) {
     MultiBotManager::Get().SetBotConfig((size_t)index, Js(env, jName), Js(env, jMode), Js(env, jToken),
                                         Js(env, jUser), Js(env, jPass), Js(env, jTarget));
+}
+
+static void JNICALL Jni_setBotExtras(JNIEnv* env, jclass, jint index, jstring jProxy,
+                                     jstring jOtpSecret) {
+    MultiBotManager::Get().SetBotExtras((size_t)index, Js(env, jProxy), Js(env, jOtpSecret));
+}
+
+static void JNICALL Jni_setProxyPool(JNIEnv* env, jclass, jstring jPool) {
+    MultiBotManager::Get().SetProxyPool(Js(env, jPool));
 }
 
 static void JNICALL Jni_removeBot(JNIEnv*, jclass, jint index) {
@@ -563,6 +587,11 @@ static jboolean JNICALL Jni_runBotLua(JNIEnv* env, jclass, jint index, jstring j
 
 static void JNICALL Jni_stopBotLua(JNIEnv*, jclass, jint index) {
     MultiBotManager::Get().StopBotLua((size_t)index);
+}
+
+static jboolean JNICALL Jni_runGlobalLua(JNIEnv* env, jclass, jstring jScript) {
+    bool ok = MultiBotManager::Get().RunGlobalLua(Js(env, jScript));
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 static jboolean JNICALL Jni_validateToken(JNIEnv* env, jclass, jstring jToken) {
@@ -733,6 +762,8 @@ const JNINativeMethod kNativeMethods[] = {
     {"addBot", "(Ljava/lang/String;Ljava/lang/String;)I", reinterpret_cast<void*>(Jni_addBot)},
     {"addGrowIdBot", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", reinterpret_cast<void*>(Jni_addGrowIdBot)},
     {"setBotConfig", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotConfig)},
+    {"setBotExtras", "(ILjava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotExtras)},
+    {"setProxyPool", "(Ljava/lang/String;)V", reinterpret_cast<void*>(Jni_setProxyPool)},
     {"removeBot", "(I)V", reinterpret_cast<void*>(Jni_removeBot)},
     {"startBot", "(I)V", reinterpret_cast<void*>(Jni_startBot)},
     {"stopBot", "(I)V", reinterpret_cast<void*>(Jni_stopBot)},
@@ -745,6 +776,7 @@ const JNINativeMethod kNativeMethods[] = {
     {"patchBotAutomation", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_patchBotAutomation)},
     {"setBotLuaScript", "(ILjava/lang/String;)V", reinterpret_cast<void*>(Jni_setBotLuaScript)},
     {"runBotLua", "(ILjava/lang/String;)Z", reinterpret_cast<void*>(Jni_runBotLua)},
+    {"runGlobalLua", "(Ljava/lang/String;)Z", reinterpret_cast<void*>(Jni_runGlobalLua)},
     {"stopBotLua", "(I)V", reinterpret_cast<void*>(Jni_stopBotLua)},
     {"validateToken", "(Ljava/lang/String;)Z", reinterpret_cast<void*>(Jni_validateToken)},
     {"generateGoogleLink", "()Ljava/lang/String;", reinterpret_cast<void*>(Jni_generateGoogleLink)},

@@ -1,14 +1,22 @@
 package com.deepest.app;
-
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 public class AutomationScreen implements TabScreen {
     private final MainActivity act;
@@ -16,7 +24,6 @@ public class AutomationScreen implements TabScreen {
     private static final String[] MODULES = {"Rotation", "PNB", "Move", "BF ID", "Spam", "Plant", "Harvest", "Geiger", "Ghost"};
     private TextView bfStatusView;
 
-    private LinearLayout rootCol;
     private TextView[] moduleBtns = new TextView[MODULES.length];
     private LinearLayout contentCard;
     private TextView botNameView;
@@ -25,6 +32,27 @@ public class AutomationScreen implements TabScreen {
     private AutomationConfig baseDraft = new AutomationConfig();
     private int builtModule = -1;
     private int builtIndex = -1;
+
+    // UI-only state: these controls have no native backend yet (see logic-report.md).
+    private boolean moveRestock = false;
+    private boolean movePerItem = false;
+    private String moveItemPrice = "";
+    private String moveBuyPrice = "";
+
+    private static class GardenWorld {
+        String world = "";
+        String door = "";
+        int seed = 3;
+
+        GardenWorld(String world, String door, int seed) {
+            this.world = world;
+            this.door = door;
+            this.seed = seed;
+        }
+    }
+
+    // Multi-world garden list is UI-only for now; first row mirrors the legacy single-world config.
+    private final Map<String, List<GardenWorld>> gardenWorlds = new HashMap<>();
 
     public AutomationScreen(MainActivity act) {
         this.act = act;
@@ -42,11 +70,16 @@ public class AutomationScreen implements TabScreen {
         android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(act);
         tabScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabRow = Ui.row(act);
-        for (int i = 0; i < MODULES.length; ++i) {
+        int n = MODULES.length;
+        int tabGap = Ui.dp(4);
+        int minWidth = Ui.dp(64);
+        int avail = Ui.widthPx() - Ui.dp(12 + 12 + 8 + 8);
+        boolean fill = n > 0 && avail >= minWidth * n + tabGap * (n - 1);
+        int each = fill ? (avail - tabGap * (n - 1)) / n : 0;
+        for (int i = 0; i < n; ++i) {
             final int idx = i;
             TextView b = Ui.button(act, MODULES[i], false, false);
             b.setTextSize(12.5f);
-            b.setMinWidth(Ui.dp(64));
             b.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
             Ui.singleLine(b);
             b.setOnClickListener(v -> {
@@ -56,7 +89,13 @@ public class AutomationScreen implements TabScreen {
                 tabScroll.smoothScrollTo(Math.max(0, b.getLeft() - Ui.dp(16)), 0);
             });
             LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
-            if (i > 0) lp.leftMargin = Ui.dp(4);
+            if (fill) {
+                b.setMinWidth(0);
+                lp.width = i == n - 1 ? avail - (each + tabGap) * (n - 1) : each;
+            } else {
+                b.setMinWidth(minWidth);
+            }
+            if (i > 0) lp.leftMargin = tabGap;
             moduleBtns[i] = b;
             tabRow.addView(b, lp);
         }
@@ -106,8 +145,8 @@ public class AutomationScreen implements TabScreen {
         return v;
     }
 
-    private View panelHeader(String title) {
-        TextView t = Ui.bold(act, title, Ui.MUTED, 11f);
+    private TextView panelHeader(String title) {
+        TextView t = Ui.bold(act, title, Ui.TABLE_HEAD, 11f);
         t.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams lp = Ui.matchWidth();
         lp.topMargin = Ui.dp(4);
@@ -131,12 +170,87 @@ public class AutomationScreen implements TabScreen {
         return r;
     }
 
+    private LinearLayout fieldBlock(String label, View field) {
+        LinearLayout c = Ui.col(act);
+        c.addView(Ui.label(act, label, Ui.TEXT_SECONDARY, 12f), Ui.matchWidth());
+        LinearLayout.LayoutParams flp = Ui.matchWidth();
+        flp.topMargin = Ui.dp(4);
+        c.addView(field, flp);
+        return c;
+    }
+
+    private CheckBox checkbox(String label, boolean checked, Consumer<Boolean> onChange) {
+        CheckBox c = new CheckBox(act);
+        c.setText(label);
+        c.setTextColor(Ui.TEXT_SECONDARY);
+        c.setTextSize(Ui.sp(11.5f));
+        c.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT_SOFT));
+        c.setPadding(0, 0, 0, 0);
+        c.setMinimumWidth(0);
+        c.setMinHeight(Ui.dp(28));
+        c.setChecked(checked);
+        c.setOnCheckedChangeListener((view, v) -> onChange.accept(v));
+        return c;
+    }
+
+    private LinearLayout checkboxRow(CheckBox... boxes) {
+        LinearLayout row = Ui.row(act);
+        row.setGravity(Gravity.TOP | Gravity.START);
+        for (CheckBox box : boxes) {
+            box.setMaxLines(2);
+            row.addView(box, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        return row;
+    }
+
+    private LinearLayout.LayoutParams toggleRowLp() {
+        LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.START;
+        return lp;
+    }
+
+    private void addCheckboxRow(CheckBox... boxes) {
+        contentCard.addView(checkboxRow(boxes), toggleRowLp());
+    }
+
+    private void addCheckboxRow(LinearLayout parent, CheckBox... boxes) {
+        parent.addView(checkboxRow(boxes), toggleRowLp());
+    }
+
+    private void addBlock(View block, int bottomGapDp) {
+        contentCard.addView(block, Ui.matchWidth());
+        if (bottomGapDp > 0) contentCard.addView(spaceY(bottomGapDp));
+    }
+
     private void push() {
         int idx = act.selectedBot();
         if (idx >= 0) {
             act.pushAutomationDiff(idx, baseDraft, draft);
             baseDraft = draft.copy();
         }
+    }
+
+    private String activeModuleName() {
+        if (draft.rotationEnabled) return "Rotation";
+        if (draft.autoFarm) return "PNB";
+        if (draft.moveEnabled) return "Move";
+        if (draft.bfIdEnabled) return "BF ID";
+        if (draft.spamEnabled) return "Spam";
+        if (draft.plantEnabled) return "Plant";
+        if (draft.harvestEnabled) return "Harvest";
+        if (draft.geigerEnabled) return "Geiger";
+        if (draft.ghostEnabled) return "Ghost";
+        return null;
+    }
+
+    private boolean canEnableModule(String self, boolean currentlyOn) {
+        if (currentlyOn) return true;
+        String other = activeModuleName();
+        if (other != null && !other.equals(self)) {
+            act.toast("Turn off " + other + " first");
+            return false;
+        }
+        return true;
     }
 
     private void rebuildContent() {
@@ -176,20 +290,22 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildRotation() {
-
-        contentCard.addView(Ui.toggleRow(act, "Enable Rotation", draft.rotationEnabled, v -> {
+        addCheckboxRow(checkbox("Enable Rotation", draft.rotationEnabled, v -> {
+            if (v && !canEnableModule("Rotation", draft.rotationEnabled)) {
+                rebuildContent();
+                return;
+            }
             draft.rotationEnabled = v;
             push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        }));
+        contentCard.addView(spaceY(10));
 
-        EditText world = Ui.inputValue(act, "Rotation world|id", draft.rotationWorld);
+        EditText world = Ui.inputValue(act, "World:ID", draft.rotationWorld);
         Ui.bindText(world, s -> {
             draft.rotationWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("World", world), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(fieldBlock("World", world), 8);
 
         draft.rotationSeedId = clamp(draft.rotationSeedId, 1, 50000);
         if (draft.rotationBlockId < 1 || draft.rotationBlockId != draft.rotationSeedId - 1) {
@@ -210,15 +326,13 @@ public class AutomationScreen implements TabScreen {
         LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bllp.leftMargin = Ui.dp(10);
         treeRow.addView(blockLabel, bllp);
-        contentCard.addView(treeRow, Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(treeRow, 8);
 
         EditText maxBlockField = Ui.intFieldLabeled(act, "", draft.rotationMaxBlock, v -> {
             draft.rotationMaxBlock = clamp(v, 1, 5000);
             push();
         });
-        contentCard.addView(inputRow("Max Block", maxBlockField), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        addBlock(fieldBlock("Max Block", maxBlockField), 10);
 
         contentCard.addView(panelHeader("Delays (ms)"));
         draft.rotationBreakDelayMs = clamp(draft.rotationBreakDelayMs, 250, 1000);
@@ -262,57 +376,72 @@ public class AutomationScreen implements TabScreen {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    private LinearLayout compactToggle(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
-        LinearLayout r = Ui.row(act);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        TextView l = Ui.label(act, label, Ui.TEXT_SECONDARY, 12f);
-        Ui.singleLine(l);
-        r.addView(l, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        android.widget.Switch sw = Ui.switchView(act, checked);
-        sw.setScaleX(0.8f);
-        sw.setScaleY(0.8f);
-        sw.setOnCheckedChangeListener((b, v) -> onChange.accept(v));
-        r.addView(sw, Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return r;
-    }
-
     private void buildPnb() {
-        contentCard.addView(panelHeader("Loop"));
-        contentCard.addView(Ui.toggleRow(act, "PNB Loop", draft.autoFarm, v -> {
-            draft.autoFarm = v;
-            push();
-        }), Ui.matchWidth());
-
-        LinearLayout topToggles = Ui.row(act);
-        LinearLayout.LayoutParams t1 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t1.topMargin = Ui.dp(4);
-        topToggles.addView(compactToggle("Auto Collect", draft.autoCollect, v -> {
-            draft.autoCollect = v;
-            push();
-        }), t1);
-        LinearLayout.LayoutParams t2 = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t2.leftMargin = Ui.dp(12);
-        t2.topMargin = Ui.dp(4);
-        topToggles.addView(compactToggle("Anti Gems", draft.antiTakeGems, v -> {
-            draft.antiTakeGems = v;
-            push();
-        }), t2);
-        contentCard.addView(topToggles, Ui.matchWidth());
+        addCheckboxRow(
+                checkbox("Enable", draft.autoFarm, v -> {
+                    if (v && !canEnableModule("PNB", draft.autoFarm)) {
+                        rebuildContent();
+                        return;
+                    }
+                    draft.autoFarm = v;
+                    push();
+                }),
+                checkbox("Auto Place", draft.put, v -> {
+                    draft.put = v;
+                    push();
+                }),
+                checkbox("Auto Break", draft.breakBlocks, v -> {
+                    draft.breakBlocks = v;
+                    push();
+                }),
+                checkbox("Auto Collect", draft.autoCollect, v -> {
+                    draft.autoCollect = v;
+                    push();
+                }),
+                checkbox("No Gem", draft.antiTakeGems, v -> {
+                    draft.antiTakeGems = v;
+                    push();
+                }),
+                checkbox("Anti Take Items", draft.antiTakeItems, v -> {
+                    draft.antiTakeItems = v;
+                    push();
+                    rebuildContent();
+                }));
         contentCard.addView(spaceY(10));
+        if (draft.antiTakeItems) {
+            EditText skipIds = Ui.inputValue(act, "Item IDs (comma)", draft.antiTakeItemIds);
+            Ui.bindText(skipIds, s -> {
+                draft.antiTakeItemIds = s.trim();
+                push();
+            });
+            addBlock(fieldBlock("Anti Take Item IDs", skipIds), 10);
+        }
 
-        contentCard.addView(panelHeader("Pattern"));
         LinearLayout mid = Ui.row(act);
         mid.setGravity(Gravity.TOP);
+        final int midCardH = 176;
 
-        LinearLayout gridCard = Ui.col(act);
-        gridCard.setBackground(Ui.shape(Ui.INSET, 10f, Ui.BORDER, 1f));
-        gridCard.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
-        TextView patTitle = Ui.label(act, "PNB pattern", Ui.TEXT_SECONDARY, 11.5f);
-        gridCard.addView(patTitle);
-        final int boxSize = 26;
+        LinearLayout leftCard = Ui.cardInset(act);
+        EditText itemField = Ui.intFieldLabeled(act, "", draft.itemId, v -> {
+            draft.itemId = Math.max(0, v);
+            push();
+        });
+        leftCard.addView(fieldBlock("Items ID", itemField), Ui.matchWidth());
+        leftCard.addView(spaceY(6));
+        EditText rangeField = Ui.intFieldLabeled(act, "", clamp(draft.collectRadius, 1, 20), v -> {
+            draft.collectRadius = clamp(v, 1, 20);
+            push();
+        });
+        leftCard.addView(fieldBlock("Collect Range", rangeField), Ui.matchWidth());
+        mid.addView(leftCard, Ui.lp(0, Ui.dp(midCardH), 1f));
+
+        LinearLayout gridCard = Ui.cardInset(act);
+        gridCard.addView(Ui.label(act, "Pattern PNB", Ui.TEXT_SECONDARY, 11.5f));
+        final int boxSize = 24;
         final int gap = 4;
         LinearLayout gridWrap = Ui.col(act);
-        LinearLayout.LayoutParams glp = Ui.matchWidth();
+        gridWrap.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams glp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         glp.topMargin = Ui.dp(8);
         for (int row = 0; row < 5; ++row) {
             LinearLayout rowView = Ui.row(act);
@@ -340,53 +469,46 @@ public class AutomationScreen implements TabScreen {
             gridWrap.addView(rowView);
         }
         gridCard.addView(gridWrap, glp);
-
-        LinearLayout sideCol = Ui.col(act);
-        sideCol.setBackground(Ui.shape(Ui.PANEL2, 10f, Ui.BORDER, 1f));
-        sideCol.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
-        sideCol.addView(Ui.label(act, "Actions", Ui.TEXT_SECONDARY, 11.5f));
-        LinearLayout.LayoutParams actLp = Ui.matchWidth();
-        actLp.topMargin = Ui.dp(4);
-        sideCol.addView(compactToggle("Put Block", draft.put, v -> {
-            draft.put = v;
-            push();
-        }), actLp);
-        sideCol.addView(compactToggle("Break Block", draft.breakBlocks, v -> {
-            draft.breakBlocks = v;
-            push();
-        }), Ui.matchWidth());
-        sideCol.addView(compactToggle("Collect", draft.collect, v -> {
-            draft.collect = v;
-            push();
-        }), Ui.matchWidth());
-        LinearLayout itemRow = Ui.row(act);
-        itemRow.setGravity(Gravity.CENTER_VERTICAL);
-        itemRow.addView(Ui.label(act, "Item ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
-        EditText itemField = Ui.intFieldLabeled(act, "", draft.itemId, v -> {
-            draft.itemId = Math.max(0, v);
-            push();
-        });
-        LinearLayout.LayoutParams iflp = Ui.lp(Ui.dp(110), Ui.dp(32));
-        iflp.leftMargin = Ui.dp(8);
-        itemRow.addView(itemField, iflp);
-        LinearLayout.LayoutParams irlp = Ui.matchWidth();
-        irlp.topMargin = Ui.dp(6);
-        sideCol.addView(itemRow, irlp);
-        mid.addView(sideCol, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams gclp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams gclp = Ui.lp(0, Ui.dp(midCardH), 1f);
         gclp.leftMargin = Ui.dp(10);
         mid.addView(gridCard, gclp);
         contentCard.addView(mid, Ui.matchWidth());
         contentCard.addView(spaceY(10));
 
-        contentCard.addView(panelHeader("Delays & Radius"));
+        LinearLayout storageCard = Ui.cardInset(act);
+        EditText seedStorage = Ui.inputValue(act, "Seed Storage [optional]", draft.pnbSeedStorage);
+        Ui.bindText(seedStorage, s -> {
+            draft.pnbSeedStorage = s.trim();
+            push();
+        });
+        storageCard.addView(seedStorage, Ui.matchWidth());
+
+        LinearLayout posRow = Ui.row(act);
+        EditText posX = Ui.intFieldLabeled(act, "X", draft.pnbPosX, v -> {
+            draft.pnbPosX = v;
+            push();
+        });
+        posRow.addView(fieldBlock("Position X", posX), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        EditText posY = Ui.intFieldLabeled(act, "Y", draft.pnbPosY, v -> {
+            draft.pnbPosY = v;
+            push();
+        });
+        LinearLayout.LayoutParams pylp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pylp.leftMargin = Ui.dp(8);
+        posRow.addView(fieldBlock("Position Y", posY), pylp);
+        LinearLayout.LayoutParams prlp = Ui.matchWidth();
+        prlp.topMargin = Ui.dp(6);
+        storageCard.addView(posRow, prlp);
+        addBlock(storageCard, 10);
+
+        contentCard.addView(panelHeader("Delays"));
         LinearLayout rowA = Ui.row(act);
         rowA.addView(Ui.labeledSeek(act, "Punch Delay ms", 50, 750, clamp(draft.punchDelayMs, 50, 750), v -> {
             draft.punchDelayMs = v;
             push();
         }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams pa = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pa.leftMargin = Ui.dp(12);
+        pa.leftMargin = Ui.dp(10);
         rowA.addView(Ui.labeledSeek(act, "Place Delay ms", 50, 750, clamp(draft.placeDelayMs, 50, 750), v -> {
             draft.placeDelayMs = v;
             push();
@@ -394,18 +516,19 @@ public class AutomationScreen implements TabScreen {
         contentCard.addView(rowA, Ui.matchWidth());
         contentCard.addView(spaceY(6));
 
-        LinearLayout rowB = Ui.row(act);
-        rowB.addView(Ui.labeledSeek(act, "Collect Radius", 1, 20, clamp(draft.collectRadius, 1, 20), v -> {
-            draft.collectRadius = v;
-            push();
-        }), Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams pb = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pb.leftMargin = Ui.dp(12);
-        rowB.addView(Ui.labeledSeek(act, "Collect Delay ms", 50, 1000, clamp(draft.collectDelayMs, 50, 1000), v -> {
+        contentCard.addView(Ui.labeledSeek(act, "Collect Delay ms", 50, 1000, clamp(draft.collectDelayMs, 50, 1000), v -> {
             draft.collectDelayMs = v;
             push();
-        }), pb);
-        contentCard.addView(rowB, Ui.matchWidth());
+        }), Ui.matchWidth());
+    }
+
+    private int parseOr(EditText field, int fallback) {
+        try {
+            String t = field.getText().toString().trim();
+            return t.isEmpty() ? fallback : Integer.parseInt(t);
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     private void paintCell(TextView cell, boolean on) {
@@ -413,110 +536,96 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildMove() {
-        contentCard.addView(Ui.toggleRow(act, "Enable Move", draft.moveEnabled, v -> {
-            draft.moveEnabled = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        addCheckboxRow(
+                checkbox("Enable", draft.moveEnabled, v -> {
+                    if (v && !canEnableModule("Move", draft.moveEnabled)) {
+                        rebuildContent();
+                        return;
+                    }
+                    draft.moveEnabled = v;
+                    push();
+                }),
 
-        contentCard.addView(panelHeader("Worlds & Item"));
-        EditText item = Ui.intFieldLabeled(act, "Item ID", draft.moveItemId, v -> {
+                checkbox("Restock", draft.moveRestock, v -> {
+                    draft.moveRestock = v;
+                    push();
+                }),
+                checkbox("Per Item", movePerItem, v -> movePerItem = v),
+                checkbox("Vertical", draft.moveDropMode == 0, v -> {
+                    if (draft.moveDropMode != 2) {
+                        draft.moveDropMode = v ? 0 : 1;
+                        push();
+                    }
+                }));
+        contentCard.addView(spaceY(10));
+
+        contentCard.addView(panelHeader("Item"));
+        EditText item = Ui.intFieldLabeled(act, "", draft.moveItemId, v -> {
             draft.moveItemId = clamp(v, 0, 100000);
             push();
         });
-        contentCard.addView(inputRow("Item ID", item), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(fieldBlock("Item ID", item), 6);
 
-        EditText input = Ui.inputValue(act, "Input world (source drops)", draft.moveInputWorld);
+        EditText price = Ui.inputValue(act, "Price", moveItemPrice);
+        Ui.bindText(price, s -> moveItemPrice = s.trim());
+        addBlock(fieldBlock("Item Price", price), 6);
+
+        EditText buy = Ui.inputValue(act, "Buy price", moveBuyPrice);
+        Ui.bindText(buy, s -> moveBuyPrice = s.trim());
+        addBlock(fieldBlock("Item Buy Price", buy), 6);
+
+        EditText input = Ui.inputValue(act, "Input World [Required]", draft.moveInputWorld);
         Ui.bindText(input, s -> {
             draft.moveInputWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Input world", input), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(fieldBlock("Input World", input), 6);
 
-        EditText output = Ui.inputValue(act, "Output world (drop target)", draft.moveOutputWorld);
+        EditText output = Ui.inputValue(act, "Output World [Required]", draft.moveOutputWorld);
         Ui.bindText(output, s -> {
             draft.moveOutputWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Output world", output), Ui.matchWidth());
-        contentCard.addView(spaceY(10));
-
-        contentCard.addView(panelHeader("Delivery"));
-        String[] modes = {"Vertical", "Horizontal", "Add to Vend"};
-        final TextView[] modeBtns = new TextView[modes.length];
-        LinearLayout modeRow = Ui.row(act);
-        for (int i = 0; i < modes.length; ++i) {
-            final int mode = i;
-            TextView b = Ui.button(act, modes[i], false, false);
-            b.setTextSize(12f);
-            b.setPadding(Ui.dp(12), Ui.dp(6), Ui.dp(12), Ui.dp(6));
-            Ui.singleLine(b);
-            modeBtns[i] = b;
-            b.setOnClickListener(v -> {
-                draft.moveDropMode = mode;
-                for (int j = 0; j < modeBtns.length; ++j) {
-                    boolean on = j == mode;
-                    modeBtns[j].setBackground(Ui.pressable(on ? Ui.ROW_ACTIVE : Ui.PANEL2,
-                            on ? 0xFF143049 : Ui.HOVER, 8f, on ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
-                    modeBtns[j].setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
-                }
-                push();
-            });
-            LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
-            if (i > 0) lp.leftMargin = Ui.dp(6);
-            modeRow.addView(b, lp);
-        }
-        for (int j = 0; j < modeBtns.length; ++j) {
-            boolean on = j == draft.moveDropMode;
-            modeBtns[j].setBackground(Ui.pressable(on ? Ui.ROW_ACTIVE : Ui.PANEL2,
-                    on ? 0xFF143049 : Ui.HOVER, 8f, on ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
-            modeBtns[j].setTextColor(on ? Ui.TEXT : Ui.TEXT_SECONDARY);
-        }
-        contentCard.addView(modeRow, Ui.matchWidth());
-        contentCard.addView(spaceY(10));
+        addBlock(fieldBlock("Output World", output), 10);
 
         contentCard.addView(panelHeader("Delay"));
         contentCard.addView(Ui.labeledSeek(act, "Step Delay ms", 50, 1000, clamp(draft.moveStepDelayMs, 50, 1000), v -> {
             draft.moveStepDelayMs = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(3));
     }
 
     private void buildBfId() {
-
-        contentCard.addView(Ui.toggleRow(act, "Enable BF ID", draft.bfIdEnabled, v -> {
+        addCheckboxRow(checkbox("Enable BF ID", draft.bfIdEnabled, v -> {
+            if (v && !canEnableModule("BF ID", draft.bfIdEnabled)) {
+                rebuildContent();
+                return;
+            }
             draft.bfIdEnabled = v;
             push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        }));
+        contentCard.addView(spaceY(10));
 
-        contentCard.addView(panelHeader("Target & Source"));
         EditText world = Ui.inputValue(act, "Target world", draft.bfIdWorld);
         Ui.bindText(world, s -> {
             draft.bfIdWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("World", world), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(fieldBlock("World", world), 6);
 
         EditText webhook = Ui.inputValue(act, "https://discord.com/api/webhooks/...", draft.bfIdWebhook);
         Ui.bindText(webhook, s -> {
             draft.bfIdWebhook = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Webhook", webhook), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        addBlock(fieldBlock("Webhook", webhook), 6);
 
         EditText wordlist = Ui.inputValue(act, "URL wordlist (empty = default)", draft.bfIdWordlist);
         Ui.bindText(wordlist, s -> {
             draft.bfIdWordlist = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Wordlist", wordlist), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        addBlock(fieldBlock("Wordlist", wordlist), 10);
 
         contentCard.addView(panelHeader("Status"));
         bfStatusView = Ui.text(act, "Status: idle", 11.5f, Ui.TEXT_SECONDARY, false);
@@ -526,190 +635,547 @@ public class AutomationScreen implements TabScreen {
     }
 
     private void buildPlant() {
-        contentCard.addView(Ui.toggleRow(act, "Enable Plant", draft.plantEnabled, v -> {
-            draft.plantEnabled = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
-
-        contentCard.addView(panelHeader("Target & Source"));
-        draft.plantSeedId = clamp(draft.plantSeedId, 1, 50000);
-        LinearLayout seedRow = Ui.row(act);
-        seedRow.addView(Ui.label(act, "Seed ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
-        EditText seedField = Ui.intFieldLabeled(act, "", draft.plantSeedId, v -> {
-            draft.plantSeedId = clamp(v, 1, 50000);
-            push();
-        });
-        LinearLayout.LayoutParams sflp = Ui.lp(Ui.dp(110), Ui.dp(32));
-        sflp.leftMargin = Ui.dp(8);
-        seedRow.addView(seedField, sflp);
-        contentCard.addView(seedRow, Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-
-        EditText world = Ui.inputValue(act, "World Farm", draft.plantWorld);
-        Ui.bindText(world, s -> {
-            draft.plantWorld = s.trim();
-            push();
-        });
-        contentCard.addView(inputRow("Farm World", world), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-
-        EditText storage = Ui.inputValue(act, "World Storage Seed", draft.plantStorageWorld);
-        Ui.bindText(storage, s -> {
-            draft.plantStorageWorld = s.trim();
-            push();
-        });
-        contentCard.addView(inputRow("Seed World", storage), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
-        contentCard.addView(panelHeader("Delay (ms)"));
-        draft.plantDelayMs = clamp(draft.plantDelayMs, 250, 1000);
-        contentCard.addView(delaySlider("Plant Delay", draft.plantDelayMs, v -> {
-            draft.plantDelayMs = clamp(v, 250, 1000);
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-        draft.plantStorageDelayMs = clamp(draft.plantStorageDelayMs, 250, 1000);
-        contentCard.addView(delaySlider("Storage Delay", draft.plantStorageDelayMs, v -> {
-            draft.plantStorageDelayMs = clamp(v, 250, 1000);
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        buildPlantHarvest(false);
     }
 
     private void buildHarvest() {
-        contentCard.addView(Ui.toggleRow(act, "Enable Harvest", draft.harvestEnabled, v -> {
-            draft.harvestEnabled = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(Ui.toggleRow(act, "Harvest Only", draft.harvestOnly, v -> {
-            draft.harvestOnly = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        buildPlantHarvest(true);
+    }
 
-        contentCard.addView(panelHeader("Target & Storage"));
-        draft.harvestTreeId = clamp(draft.harvestTreeId, 1, 50000);
-        LinearLayout treeRow = Ui.row(act);
-        treeRow.addView(Ui.label(act, "Tree ID", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(LABEL_W), ViewGroup.LayoutParams.WRAP_CONTENT));
-        final TextView blockLabel = Ui.label(act, "Block: " + Math.max(1, draft.harvestTreeId - 1), Ui.TEXT_SECONDARY, 12f);
-        Ui.singleLine(blockLabel);
-        EditText treeField = Ui.intFieldLabeled(act, "", draft.harvestTreeId, v -> {
-            draft.harvestTreeId = clamp(v, 1, 50000);
-            blockLabel.setText("Block: " + Math.max(1, draft.harvestTreeId - 1));
-            push();
-        });
-        LinearLayout.LayoutParams tflp = Ui.lp(Ui.dp(110), Ui.dp(32));
-        tflp.leftMargin = Ui.dp(8);
-        treeRow.addView(treeField, tflp);
-        LinearLayout.LayoutParams bllp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bllp.leftMargin = Ui.dp(10);
-        treeRow.addView(blockLabel, bllp);
-        contentCard.addView(treeRow, Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+    private void buildPlantHarvest(boolean harvest) {
+        final boolean enabled = harvest ? draft.harvestEnabled : draft.plantEnabled;
+        LinearLayout toggles = Ui.cardInset(act);
+        if (harvest) {
+            addCheckboxRow(toggles,
+                    checkbox("Enable", enabled, v -> {
+                        if (v && !canEnableModule("Harvest", draft.harvestEnabled)) {
+                            rebuildContent();
+                            return;
+                        }
+                        draft.harvestEnabled = v;
+                        push();
+                    }),
+                    checkbox("Trash", draft.harvestTrash, v -> {
+                        draft.harvestTrash = v;
+                        push();
+                    }),
+                    checkbox("Use Fuel", draft.harvestUseFuel, v -> {
+                        draft.harvestUseFuel = v;
+                        push();
+                    }),
+                    checkbox("Harvest Only", draft.harvestOnly, v -> {
+                        draft.harvestOnly = v;
+                        push();
+                    }));
+        } else {
+            addCheckboxRow(toggles,
+                    checkbox("Enable", enabled, v -> {
+                        if (v && !canEnableModule("Plant", draft.plantEnabled)) {
+                            rebuildContent();
+                            return;
+                        }
+                        draft.plantEnabled = v;
+                        push();
+                    }));
+        }
+        addBlock(toggles, 10);
 
-        EditText world = Ui.inputValue(act, "World Farm", draft.harvestWorld);
-        Ui.bindText(world, s -> {
-            draft.harvestWorld = s.trim();
-            push();
-        });
-        contentCard.addView(inputRow("Farm World", world), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-
-        EditText storage = Ui.inputValue(act, "Storage World", draft.harvestStorageWorld);
+        EditText storage = Ui.inputValue(act, "Item Storage [Required]",
+                harvest ? draft.harvestStorageWorld : draft.plantStorageWorld);
         Ui.bindText(storage, s -> {
-            draft.harvestStorageWorld = s.trim();
+            if (harvest) draft.harvestStorageWorld = s.trim();
+            else draft.plantStorageWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Storage", storage), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
-        contentCard.addView(panelHeader("Delay (ms)"));
-        draft.harvestDelayMs = clamp(draft.harvestDelayMs, 250, 1000);
-        contentCard.addView(delaySlider("Harvest Delay", draft.harvestDelayMs, v -> {
-            draft.harvestDelayMs = clamp(v, 250, 1000);
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        addBlock(fieldBlock("Item Storage [Required]", storage), 10);
+
+        contentCard.addView(panelHeader(harvest ? "Harvest Worlds" : "Plant Worlds"), Ui.matchWidth());
+        contentCard.addView(gardenTable(harvest), Ui.matchWidth());
+        contentCard.addView(spaceY(12));
+
+        contentCard.addView(panelHeader("Delays (ms)"));
+        if (harvest) {
+            draft.harvestDelayMs = clamp(draft.harvestDelayMs, 250, 1000);
+            contentCard.addView(delaySlider("Harvest Delay", draft.harvestDelayMs, v -> {
+                draft.harvestDelayMs = clamp(v, 250, 1000);
+                push();
+            }), Ui.matchWidth());
+        } else {
+            draft.plantDelayMs = clamp(draft.plantDelayMs, 250, 1000);
+            contentCard.addView(delaySlider("Plant Delay", draft.plantDelayMs, v -> {
+                draft.plantDelayMs = clamp(v, 250, 1000);
+                push();
+            }), Ui.matchWidth());
+            contentCard.addView(spaceY(6));
+            draft.plantStorageDelayMs = clamp(draft.plantStorageDelayMs, 250, 1000);
+            contentCard.addView(delaySlider("Storage Delay", draft.plantStorageDelayMs, v -> {
+                draft.plantStorageDelayMs = clamp(v, 250, 1000);
+                push();
+            }), Ui.matchWidth());
+        }
+    }
+
+    private List<GardenWorld> gardenList(boolean harvest) {
+        String key = (harvest ? "h|" : "p|") + currentKey();
+        List<GardenWorld> list = gardenWorlds.get(key);
+        if (list != null) return list;
+        list = new ArrayList<>();
+        String multi = harvest ? draft.harvestWorlds : draft.plantWorlds;
+        if (multi != null && !multi.trim().isEmpty()) {
+            for (String entry : multi.split(";")) {
+                String[] cols = entry.split("[|]", -1);
+                if (cols.length < 1 || cols[0].trim().isEmpty()) continue;
+                String door = cols.length > 1 ? cols[1].trim() : "";
+                int seed = 3;
+                if (cols.length > 2) {
+                    try { seed = Integer.parseInt(cols[2].trim()); } catch (Exception ignored) {}
+                }
+                list.add(new GardenWorld(cols[0].trim(), door, clamp(seed, 1, 50000)));
+            }
+        } else {
+            String raw = harvest ? draft.harvestWorld : draft.plantWorld;
+            int seed = harvest ? draft.harvestTreeId : draft.plantSeedId;
+            String[] parts = splitWorld(raw);
+            if (!parts[0].isEmpty()) list.add(new GardenWorld(parts[0], parts[1], clamp(seed, 1, 50000)));
+        }
+        gardenWorlds.put(key, list);
+        return list;
+    }
+
+    private void syncGardenToDraft(boolean harvest) {
+        List<GardenWorld> list = gardenList(harvest);
+        String target = "";
+        int seed = harvest ? draft.harvestTreeId : draft.plantSeedId;
+        if (!list.isEmpty()) {
+            GardenWorld w = list.get(0);
+            target = w.world + (w.door.isEmpty() ? "" : ":" + w.door);
+            seed = clamp(w.seed, 1, 50000);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (GardenWorld w : list) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(w.world).append('|').append(w.door).append('|').append(w.seed);
+        }
+        if (harvest) {
+            draft.harvestWorld = target;
+            draft.harvestTreeId = seed;
+            draft.harvestWorlds = sb.toString();
+        } else {
+            draft.plantWorld = target;
+            draft.plantSeedId = seed;
+            draft.plantWorlds = sb.toString();
+        }
+        push();
+    }
+
+    private static boolean digitsOnly(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); ++i) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    private void addGardenWorld(boolean harvest, String token) {
+        String[] parts = token.trim().split("[:|]", -1);
+        String world = parts.length > 0 ? parts[0].trim() : "";
+        if (world.isEmpty()) {
+            act.toast("World is required");
+            return;
+        }
+        String door = parts.length > 1 ? parts[1].trim() : "";
+        String seedRaw = parts.length > 2 ? parts[2].trim() : "";
+        if (!digitsOnly(seedRaw)) {
+            act.toast("Seed ID is required and must be numbers only");
+            return;
+        }
+        int seed = 0;
+        try {
+            seed = Integer.parseInt(seedRaw);
+        } catch (Exception ignored) {
+        }
+        if (seed < 1 || seed > 50000) {
+            act.toast("Invalid Seed ID");
+            return;
+        }
+        List<GardenWorld> list = gardenList(harvest);
+        for (GardenWorld g : list) {
+            if (g.world.equalsIgnoreCase(world)) {
+                act.toast("World already exists");
+                return;
+            }
+        }
+        list.add(new GardenWorld(world, door, seed));
+        syncGardenToDraft(harvest);
+        rebuildContent();
+        act.toast("Added " + world);
+    }
+
+    private LinearLayout gardenTable(boolean harvest) {
+        List<GardenWorld> list = gardenList(harvest);
+        boolean enabled = harvest ? draft.harvestEnabled : draft.plantEnabled;
+        LinearLayout card = Ui.cardInset(act);
+        LinearLayout head = Ui.row(act);
+        addCell(head, "World Name", 1.7f, true);
+        addCell(head, "Door ID", 0.9f, true);
+        addCell(head, "Seed ID", 0.9f, true);
+        addCell(head, "Status", 1f, true);
+        card.addView(insertField("World:ID:SeedID", token -> addGardenWorld(harvest, token)), Ui.matchWidth());
+        card.addView(spaceY(6));
+        head.addView(new View(act), Ui.lp(Ui.dp(18), 1));
+        card.addView(head, Ui.matchWidth());
+        card.addView(Ui.divider(act), Ui.matchWidth());
+        if (list.isEmpty()) {
+            TextView empty = Ui.hint(act, "Belum ada world.");
+            LinearLayout.LayoutParams elp = Ui.matchWidth();
+            elp.topMargin = Ui.dp(8);
+            elp.bottomMargin = Ui.dp(4);
+            card.addView(empty, elp);
+        } else {
+            for (int i = 0; i < list.size(); ++i) {
+                final int index = i;
+                final GardenWorld gw = list.get(i);
+                LinearLayout row = Ui.row(act);
+                row.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+                row.setBackground(Ui.shape(Ui.PANEL2, 8f, Ui.BORDER, 1f));
+                row.setClickable(true);
+                addCell(row, gw.world, 1.7f, false);
+                addCell(row, gw.door.isEmpty() ? "-" : gw.door, 0.9f, false);
+                addCell(row, String.valueOf(gw.seed), 0.9f, false);
+                String st = worldStatus(harvest, gw.world, enabled);
+                TextView status = addCell(row, st, 1f, false);
+                if (st.equals("Planting") || st.equals("Harvesting")) status.setTextColor(Ui.SUCCESS);
+                TextView remove = Ui.text(act, "x", 11f, Ui.TABLE_TEXT2, true);
+                remove.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+                remove.setClickable(true);
+                remove.setOnClickListener(v -> {
+                    list.remove(index);
+                    syncGardenToDraft(harvest);
+                    rebuildContent();
+                });
+                row.addView(remove, Ui.lp(Ui.dp(18), ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.setOnClickListener(v -> showGardenWorldDialog(harvest, index));
+                LinearLayout.LayoutParams rlp = Ui.matchWidth();
+                if (index > 0) rlp.topMargin = Ui.dp(4);
+                card.addView(row, rlp);
+            }
+        }
+        return card;
+    }
+
+    private void showGardenWorldDialog(boolean harvest, int editIndex) {
+        List<GardenWorld> list = gardenList(harvest);
+        final GardenWorld existing = (editIndex >= 0 && editIndex < list.size()) ? list.get(editIndex) : null;
+        final int fallbackSeed = existing == null ? 3 : existing.seed;
+
+        LinearLayout box = Ui.col(act);
+        box.setPadding(Ui.dp(16), Ui.dp(8), Ui.dp(16), Ui.dp(12));
+        EditText world = Ui.inputValue(act, "World Name", existing == null ? "" : existing.world);
+        box.addView(fieldBlock("World Name", world), Ui.matchWidth());
+        box.addView(spaceY(8));
+        EditText door = Ui.inputValue(act, "Door ID", existing == null ? "" : existing.door);
+        box.addView(fieldBlock("Door ID", door), Ui.matchWidth());
+        box.addView(spaceY(8));
+        EditText seed = Ui.numberInput(act, "Seed ID", fallbackSeed);
+        box.addView(fieldBlock("Seed ID", seed), Ui.matchWidth());
+
+        TextView save = Ui.button(act, editIndex >= 0 ? "Save World" : "Add World", true, false);
+        LinearLayout.LayoutParams slp = Ui.matchWidth();
+        slp.topMargin = Ui.dp(12);
+        box.addView(save, slp);
+
+        AlertDialog dialog = Ui.dialog(act, editIndex >= 0 ? "Edit World" : "Add World", box);
+        save.setOnClickListener(v -> {
+            String w = world.getText().toString().trim();
+            if (w.isEmpty()) {
+                act.toast("World Name is required");
+                return;
+            }
+            String d = door.getText().toString().trim();
+            String seedRaw = seed.getText().toString().trim();
+            if (!digitsOnly(seedRaw)) {
+                act.toast("Seed ID is required and must be numbers only");
+                return;
+            }
+            int s = clamp(parseOr(seed, fallbackSeed), 1, 50000);
+            if (editIndex >= 0 && editIndex < list.size()) list.set(editIndex, new GardenWorld(w, d, s));
+            else list.add(new GardenWorld(w, d, s));
+            dialog.dismiss();
+            syncGardenToDraft(harvest);
+            rebuildContent();
+        });
+        dialog.show();
+    }
+
+    private TextView addCell(LinearLayout row, String text, float weight, boolean header) {
+        TextView t = Ui.text(act, text, 11f, header ? Ui.TABLE_HEAD : Ui.TABLE_TEXT, header);
+        t.setPadding(Ui.dp(2), Ui.dp(5), Ui.dp(2), Ui.dp(5));
+        Ui.singleLine(t);
+        row.addView(t, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
+        return t;
+    }
+
+    private static String[] splitWorld(String raw) {
+        String t = raw == null ? "" : raw.trim();
+        int bar = t.indexOf(':');
+        if (bar < 0) bar = t.indexOf('|');
+        if (bar < 0) return new String[]{t, ""};
+        return new String[]{t.substring(0, bar).trim(), t.substring(bar + 1).trim()};
+    }
+
+    private static String normalizeWorld(String raw) {
+        String t = raw == null ? "" : raw.trim();
+        int bar = t.indexOf(':');
+        if (bar < 0) bar = t.indexOf('|');
+        if (bar >= 0) t = t.substring(0, bar).trim();
+        return t;
+    }
+
+    private String worldStatus(boolean harvest, String world, boolean enabled) {
+        if (!enabled) return "Idle";
+        String name = normalizeWorld(world);
+        if (name.isEmpty()) return "Idle";
+        int idx = act.selectedBot();
+        String current = idx >= 0 && idx < act.snap.bots.size() ? act.snap.bots.get(idx).world : "";
+        String curName = normalizeWorld(current);
+        if (!curName.isEmpty() && name.equalsIgnoreCase(curName)) return harvest ? "Harvesting" : "Planting";
+        return "Pending";
     }
 
     private void buildGeiger() {
-        contentCard.addView(Ui.toggleRow(act, "Enable Geiger", draft.geigerEnabled, v -> {
-            draft.geigerEnabled = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        LinearLayout toggles = Ui.cardInset(act);
+        addCheckboxRow(toggles,
+                checkbox("Enable", draft.geigerEnabled, v -> {
+                    if (v && !canEnableModule("Geiger", draft.geigerEnabled)) {
+                        rebuildContent();
+                        return;
+                    }
+                    draft.geigerEnabled = v;
+                    push();
+                }));
+        addBlock(toggles, 10);
 
-        contentCard.addView(panelHeader("Worlds"));
-        EditText hunt = Ui.inputValue(act, "HUNT1, HUNT2:door", draft.geigerHuntWorlds);
-        Ui.bindText(hunt, s -> {
-            draft.geigerHuntWorlds = s.trim();
+        LinearLayout cols = Ui.row(act);
+        cols.setGravity(Gravity.TOP);
+        LinearLayout left = Ui.col(act);
+        left.addView(worldTableCard("Geiger Worlds", draft.geigerHuntWorlds, token -> {
+            draft.geigerHuntWorlds = removeCsv(draft.geigerHuntWorlds, token);
             push();
-        });
-        contentCard.addView(inputRow("Hunt Worlds", hunt), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-        EditText depot = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerDepotWorlds);
-        Ui.bindText(depot, s -> {
-            draft.geigerDepotWorlds = s.trim();
+            rebuildContent();
+        }, token -> {
+            draft.geigerHuntWorlds = appendCsv(draft.geigerHuntWorlds, token);
             push();
-        });
-        contentCard.addView(inputRow("Storage Reward", depot), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-        EditText pickup = Ui.inputValue(act, "STORAGE1, STORAGE2", draft.geigerPickupWorlds);
+            rebuildContent();
+        }), Ui.matchWidth());
+        cols.addView(left, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout right = Ui.col(act);
+        right.addView(worldTableCard("Storage Worlds", draft.geigerDepotWorlds, token -> {
+            draft.geigerDepotWorlds = removeCsv(draft.geigerDepotWorlds, token);
+            push();
+            rebuildContent();
+        }, token -> {
+            draft.geigerDepotWorlds = appendCsv(draft.geigerDepotWorlds, token);
+            push();
+            rebuildContent();
+        }), Ui.matchWidth());
+        LinearLayout.LayoutParams rlp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rlp.leftMargin = Ui.dp(10);
+        cols.addView(right, rlp);
+        contentCard.addView(cols, Ui.matchWidth());
+        contentCard.addView(spaceY(10));
+
+        EditText pickup = Ui.inputValue(act, "Storage Pickup [Optional]", draft.geigerPickupWorlds);
         Ui.bindText(pickup, s -> {
             draft.geigerPickupWorlds = s.trim();
             push();
         });
-        contentCard.addView(inputRow("Storage Geiger", pickup), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        addBlock(fieldBlock("Storage Pickup [Optional]", pickup), 6);
+
+        EditText hook = Ui.inputValue(act, "https://discord.com/api/webhooks/...", draft.geigerWebhook);
+        Ui.bindText(hook, s -> {
+            draft.geigerWebhook = s.trim();
+            push();
+        });
+        addBlock(fieldBlock("Discord Webhook", hook), 6);
+        contentCard.addView(Ui.hint(act, "Informasi hasil Geiger dikirim ke webhook ini."), Ui.matchWidth());
     }
 
     private void buildGhost() {
-        contentCard.addView(Ui.toggleRow(act, "Enable Ghost", draft.ghostEnabled, v -> {
-            draft.ghostEnabled = v;
-            push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        LinearLayout toggles = Ui.cardInset(act);
+        addCheckboxRow(toggles,
+                checkbox("Enable", draft.ghostEnabled, v -> {
+                    if (v && !canEnableModule("Ghost", draft.ghostEnabled)) {
+                        rebuildContent();
+                        return;
+                    }
+                    draft.ghostEnabled = v;
+                    push();
+                }));
+        addBlock(toggles, 10);
 
-        contentCard.addView(panelHeader("Ghost Worlds"));
-        EditText ghost = Ui.inputValue(act, "GHOST", draft.ghostWorld);
-        Ui.bindText(ghost, s -> {
-            String v = s.trim();
-            int cut = v.length();
-            for (char del : new char[]{',', ';', '\n'}) {
-                int p = v.indexOf(del);
-                if (p >= 0 && p < cut) cut = p;
-            }
-            draft.ghostWorld = v.substring(0, cut).trim();
+        EditText jarWorld = Ui.inputValue(act, "World Ghost Jar", draft.ghostJarWorld);
+        Ui.bindText(jarWorld, s -> {
+            draft.ghostJarWorld = s.trim();
             push();
         });
-        contentCard.addView(inputRow("World", ghost), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
-        EditText storage = Ui.inputValue(act, "STORAGE", draft.ghostStorageWorld);
-        Ui.bindText(storage, s -> {
-            String v = s.trim();
-            int cut = v.length();
-            for (char del : new char[]{',', ';', '\n'}) {
-                int p = v.indexOf(del);
-                if (p >= 0 && p < cut) cut = p;
-            }
-            draft.ghostStorageWorld = v.substring(0, cut).trim();
+        addBlock(fieldBlock("World Ghost Jar", jarWorld), 10);
+
+        LinearLayout cols = Ui.row(act);
+        cols.setGravity(Gravity.TOP);
+        LinearLayout left = Ui.col(act);
+        left.addView(worldTableCard("Ghost Worlds", draft.ghostWorld, token -> {
+            draft.ghostWorld = removeCsv(draft.ghostWorld, token);
             push();
+            rebuildContent();
+        }, token -> {
+            draft.ghostWorld = appendCsv(draft.ghostWorld, token);
+            push();
+            rebuildContent();
+        }), Ui.matchWidth());
+        cols.addView(left, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout right = Ui.col(act);
+        right.addView(worldTableCard("Storage Worlds", draft.ghostStorageWorld, token -> {
+            draft.ghostStorageWorld = removeCsv(draft.ghostStorageWorld, token);
+            push();
+            rebuildContent();
+        }, token -> {
+            draft.ghostStorageWorld = appendCsv(draft.ghostStorageWorld, token);
+            push();
+            rebuildContent();
+        }), Ui.matchWidth());
+        LinearLayout.LayoutParams rlp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rlp.leftMargin = Ui.dp(10);
+        cols.addView(right, rlp);
+        contentCard.addView(cols, Ui.matchWidth());
+        contentCard.addView(spaceY(10));
+    }
+
+    private LinearLayout worldTableCard(String title, String csv,
+                                        Consumer<String> onRemove, Consumer<String> onAdd) {
+        LinearLayout card = Ui.cardInset(act);
+        card.addView(Ui.label(act, title, Ui.TABLE_HEAD, 11.5f), Ui.matchWidth());
+        card.addView(spaceY(4));
+        card.addView(insertField("World Name", onAdd), Ui.matchWidth());
+        card.addView(spaceY(6));
+        LinearLayout head = Ui.row(act);
+        head.setPadding(0, Ui.dp(6), 0, Ui.dp(2));
+        addCell(head, "World Name", 1f, true);
+        head.addView(new View(act), Ui.lp(Ui.dp(16), 1));
+        card.addView(head, Ui.matchWidth());
+        card.addView(Ui.divider(act), Ui.matchWidth());
+        List<String> items = parseCsv(csv);
+        if (items.isEmpty()) {
+            TextView empty = Ui.hint(act, "Belum ada world.");
+            LinearLayout.LayoutParams elp = Ui.matchWidth();
+            elp.topMargin = Ui.dp(8);
+            elp.bottomMargin = Ui.dp(4);
+            card.addView(empty, elp);
+        } else {
+            for (int i = 0; i < items.size(); ++i) {
+                String token = items.get(i);
+                LinearLayout row = Ui.row(act);
+                row.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+                row.setBackground(Ui.shape(Ui.PANEL2, 8f, Ui.BORDER, 1f));
+                addCell(row, token, 1f, false);
+                TextView remove = Ui.text(act, "x", 11f, Ui.TABLE_TEXT2, true);
+                remove.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+                remove.setClickable(true);
+                remove.setOnClickListener(v -> onRemove.accept(token));
+                row.addView(remove, Ui.lp(Ui.dp(16), ViewGroup.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams rlp = Ui.matchWidth();
+                if (i > 0) rlp.topMargin = Ui.dp(4);
+                card.addView(row, rlp);
+            }
+        }
+        return card;
+    }
+
+    private LinearLayout insertField(String hint, Consumer<String> onAdd) {
+        LinearLayout block = Ui.col(act);
+        LinearLayout row = Ui.row(act);
+        EditText input = Ui.input(act, hint);
+        row.addView(input, Ui.lp(0, Ui.dp(32), 1f));
+        TextView add = Ui.button(act, "Add", true, false);
+        LinearLayout.LayoutParams alp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(32));
+        alp.leftMargin = Ui.dp(6);
+        row.addView(add, alp);
+        Runnable submit = () -> {
+            String token = input.getText().toString().trim();
+            if (token.isEmpty()) return;
+            input.setText("");
+            onAdd.accept(token);
+        };
+        add.setOnClickListener(v -> submit.run());
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enterKey = event != null &&
+                    (event.getKeyCode() == KeyEvent.KEYCODE_ENTER || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER);
+            boolean enter = enterKey && (event.getAction() == KeyEvent.ACTION_DOWN ||
+                    event.getAction() == KeyEvent.ACTION_UP);
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO || enter) {
+                submit.run();
+                return true;
+            }
+            return false;
         });
-        contentCard.addView(inputRow("Storage World", storage), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        LinearLayout.LayoutParams rlp = Ui.matchWidth();
+        rlp.topMargin = Ui.dp(4);
+        block.addView(row, rlp);
+        return block;
+    }
+
+    private List<String> parseCsv(String csv) {
+        List<String> out = new ArrayList<>();
+        if (csv == null) return out;
+        for (String part : csv.split("[,;\\n\\r]+")) {
+            String t = part.trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    private String joinCsv(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (String item : items) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(item);
+        }
+        return sb.toString();
+    }
+
+    private String appendCsv(String csv, String token) {
+        List<String> items = parseCsv(csv);
+        for (String part : token.split("[,;\\n\\r]+")) {
+            String t = part.trim();
+            if (!t.isEmpty() && !items.contains(t)) items.add(t);
+        }
+        return joinCsv(items);
+    }
+
+    private String removeCsv(String csv, String token) {
+        List<String> items = parseCsv(csv);
+        items.remove(token);
+        return joinCsv(items);
     }
 
     private void buildSpam() {
-
-        contentCard.addView(Ui.toggleRow(act, "Enable Spam", draft.spamEnabled, v -> {
+        addCheckboxRow(checkbox("Enable Spam", draft.spamEnabled, v -> {
+            if (v && !canEnableModule("Spam", draft.spamEnabled)) {
+                rebuildContent();
+                return;
+            }
             draft.spamEnabled = v;
             push();
-        }), Ui.matchWidth());
-        contentCard.addView(spaceY(6));
+        }));
+        contentCard.addView(spaceY(10));
         contentCard.addView(Ui.labeledSeek(act, "Spam Delay ms", 200, 10000, clamp(draft.spamDelayMs, 200, 10000), v -> {
             draft.spamDelayMs = v;
             push();
         }), Ui.matchWidth());
-        contentCard.addView(spaceY(8));
+        contentCard.addView(spaceY(10));
 
         contentCard.addView(panelHeader("Messages"));
         String[] spamTexts = {draft.spamText1, draft.spamText2, draft.spamText3, draft.spamText4};
@@ -724,8 +1190,7 @@ public class AutomationScreen implements TabScreen {
                 else draft.spamText4 = v;
                 push();
             });
-            contentCard.addView(inputRow("Text " + (i + 1), e), Ui.matchWidth());
-            contentCard.addView(spaceY(6));
+            addBlock(fieldBlock("Text " + (i + 1), e), 6);
         }
     }
 

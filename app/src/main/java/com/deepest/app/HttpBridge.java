@@ -3,17 +3,68 @@ package com.deepest.app;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.Authenticator;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
 import java.net.Proxy;
 import java.net.URL;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class HttpBridge {
     private HttpBridge() {}
+
+    private static final Map<String, String[]> PROXY_AUTH = new ConcurrentHashMap<>();
+    private static boolean authInstalled = false;
+
+    private static synchronized void rememberProxyAuth(String key, String user, String pass) {
+        PROXY_AUTH.put(key, new String[]{user, pass});
+        if (authInstalled) return;
+        try {
+            Authenticator.setDefault(new Authenticator() {
+                @Override protected PasswordAuthentication getPasswordAuthentication() {
+                    String proto = getRequestingProtocol();
+                    boolean socks = proto != null && proto.toUpperCase(Locale.US).contains("SOCKS");
+                    if (getRequestorType() != Authenticator.RequestorType.PROXY && !socks) return null;
+                    String host = getRequestingHost();
+                    String key = (host == null ? "" : host.toLowerCase(Locale.US)) + ":" + getRequestingPort();
+                    String[] creds = PROXY_AUTH.get(key);
+                    if (creds == null) return null;
+                    return new PasswordAuthentication(creds[0], creds[1].toCharArray());
+                }
+            });
+            authInstalled = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Proxy parseProxy(String rawProxy) {
+        String raw = rawProxy == null ? "" : rawProxy.trim();
+        if (raw.isEmpty()) return null;
+        boolean socks = raw.startsWith("socks");
+        String p = raw;
+        int scheme = p.indexOf("://");
+        if (scheme >= 0) p = p.substring(scheme + 3);
+        String[] seg = p.split(":", -1);
+        String host = seg.length > 0 ? seg[0].trim() : "";
+        if (host.isEmpty()) return null;
+        int port = socks ? 1080 : 8080;
+        if (seg.length > 1) {
+            try {
+                port = Integer.parseInt(seg[1].trim());
+            } catch (Exception ignored) {
+            }
+        }
+        if (!socks && scheme < 0 && (port == 1080 || port == 1081 || port == 9050)) socks = true;
+        String user = seg.length > 2 ? seg[2].trim() : "";
+        String pass = seg.length > 3 ? seg[3].trim() : "";
+        String key = host.toLowerCase(Locale.US) + ":" + port;
+        if (!user.isEmpty() || !pass.isEmpty()) rememberProxyAuth(key, user, pass);
+        return new Proxy(socks ? Proxy.Type.SOCKS : Proxy.Type.HTTP, new InetSocketAddress(host, port));
+    }
 
     public static String request(String method, String url, String headers, String body, String proxy) {
         int status = 0;
@@ -23,28 +74,9 @@ public final class HttpBridge {
         HttpURLConnection conn = null;
         try {
             URL u = new URL(url);
-            if (proxy != null && !proxy.trim().isEmpty()) {
-                String p = proxy.trim();
-                if (p.startsWith("http://")) p = p.substring(7);
-                if (p.startsWith("socks")) p = p.substring(p.indexOf("://") + 3);
-                int c = p.indexOf(':');
-                String host = c > 0 ? p.substring(0, c) : p;
-                int port = 8080;
-                if (c > 0) {
-                    String ps = p.substring(c + 1);
-                    int c2 = ps.indexOf(':');
-                    if (c2 >= 0) ps = ps.substring(0, c2);
-                    try {
-                        port = Integer.parseInt(ps.trim());
-                    } catch (Exception ignored) {
-                        port = 8080;
-                    }
-                }
-                Proxy pr = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host.trim(), port));
-                conn = (HttpURLConnection) u.openConnection(pr);
-            } else {
-                conn = (HttpURLConnection) u.openConnection();
-            }
+            Proxy pr = parseProxy(proxy);
+            conn = pr != null ? (HttpURLConnection) u.openConnection(pr)
+                    : (HttpURLConnection) u.openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(20000);

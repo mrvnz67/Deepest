@@ -1,4 +1,4 @@
-﻿#include "multibot_manager.hpp"
+#include "multibot_manager.hpp"
 
 #include "bot_engine.hpp"
 #include "gt_http.hpp"
@@ -7,6 +7,7 @@
 #include "compat.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
@@ -16,6 +17,11 @@ namespace di::multibot {
 void BotRuntime::SetStatus(const std::string& value) {
     std::lock_guard<std::mutex> lock(mu);
     status = value;
+}
+
+void BotRuntime::SetModuleStatus(const std::string& value) {
+    std::lock_guard<std::mutex> lock(mu);
+    moduleStatus = value;
 }
 
 void BotRuntime::SetWorld(const std::string& value, bool joined) {
@@ -58,7 +64,8 @@ void BotRuntime::Log(const std::string& message) {
 void BotRuntime::RequestWarp(const std::string& target, bool manual) {
     std::string raw = Trim(target);
     if (raw.empty()) return;
-    std::size_t bar = raw.find('|');
+    std::size_t bar = raw.find(':');
+    if (bar == std::string::npos) bar = raw.find('|');
     std::string normalized;
     if (bar == std::string::npos) {
         normalized = NormalizeWorldName(raw);
@@ -136,6 +143,9 @@ bool BotRuntime::ConsumeInteract() {
 }
 
 MultiBotManager::~MultiBotManager() {
+    if (globalLuaRuntime_) globalLuaRuntime_->luaStopRequested.store(true);
+    if (globalLuaCancel_) globalLuaCancel_->store(true);
+    RetireThread(std::move(globalLuaThread_), std::move(globalLuaDone_));
     StopAll();
     StopClipboardListener();
     reaperRunning_.store(false);
@@ -200,9 +210,40 @@ void MultiBotManager::EnsureReaper() {
     });
 }
 
-void MultiBotManager::AddBot(const std::string& name, const std::string& token) {
+std::string MultiBotManager::PickProxyLocked() const {
+    for (const auto& entry : proxyPool_) {
+        int used = 0;
+        for (const auto& bot : bots_) {
+            if (bot.proxy == entry.raw) ++used;
+        }
+        if (used < entry.maxBots) return entry.raw;
+    }
+    return "";
+}
+
+void MultiBotManager::SetProxyPool(const std::string& encoded) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
+    proxyPool_.clear();
+    std::size_t pos = 0;
+    while (pos <= encoded.size()) {
+        std::size_t nl = encoded.find('\n', pos);
+        std::string line = encoded.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        pos = nl == std::string::npos ? encoded.size() + 1 : nl + 1;
+        if (line.empty()) continue;
+        std::size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        int maxBots = std::atoi(line.substr(0, tab).c_str());
+        if (maxBots < 1) maxBots = 5;
+        std::string raw = Trim(line.substr(tab + 1));
+        if (!raw.empty()) proxyPool_.push_back({raw, maxBots});
+    }
+}
+
+size_t MultiBotManager::AddBot(const std::string& name, const std::string& token) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     BotAccount bot;
     bot.id = nextId_++;
+    bot.proxy = PickProxyLocked();
     bot.name = name;
     std::string parseErr;
     auto parsed = ParseTokenInput(token, parseErr);
@@ -217,13 +258,17 @@ void MultiBotManager::AddBot(const std::string& name, const std::string& token) 
     bot.runtime->macAddr = kDefaultMac;
     bot.runtime->gidVal = kDefaultRid;
     bot.runtime->ridVal = kDefaultRid;
+    bot.runtime->platformId = kDefaultPlatformId;
     bots_.push_back(std::move(bot));
+    return bots_.size() - 1;
 }
 
-void MultiBotManager::AddGrowIdBot(const std::string& name, const std::string& username,
-                                   const std::string& password) {
+size_t MultiBotManager::AddGrowIdBot(const std::string& name, const std::string& username,
+                                     const std::string& password) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     BotAccount bot;
     bot.id = nextId_++;
+    bot.proxy = PickProxyLocked();
     bot.name = name.empty() ? (username.empty() ? ("Bot_" + std::to_string(bot.id)) : username) : name;
     bot.loginMode = "growid";
     bot.username = username;
@@ -233,12 +278,15 @@ void MultiBotManager::AddGrowIdBot(const std::string& name, const std::string& u
     bot.runtime->macAddr = kDefaultMac;
     bot.runtime->gidVal = kDefaultRid;
     bot.runtime->ridVal = kDefaultRid;
+    bot.runtime->platformId = kDefaultPlatformId;
     bots_.push_back(std::move(bot));
+    return bots_.size() - 1;
 }
 
 void MultiBotManager::SetBotConfig(size_t index, const std::string& name, const std::string& loginMode,
                                    const std::string& token, const std::string& username,
                                    const std::string& password, const std::string& targetWorld) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (bot.runtime && bot.runtime->running.load()) return;
@@ -248,11 +296,26 @@ void MultiBotManager::SetBotConfig(size_t index, const std::string& name, const 
     bot.username = username;
     bot.password = password;
     bot.targetWorld = NormalizeWorldName(targetWorld);
-    if (bot.targetWorld.empty()) bot.targetWorld = "EXIT";
+    if (bot.targetWorld == "EXIT") bot.targetWorld.clear();
     if (bot.runtime) bot.runtime->accountName = bot.name;
 }
 
+void MultiBotManager::SetBotExtras(size_t index, const std::string& proxy,
+                                   const std::string& otpSecret) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
+    if (index >= bots_.size()) return;
+    if (!proxy.empty()) bots_[index].proxy = proxy;
+    bots_[index].otpSecret = otpSecret;
+}
+
+void MultiBotManager::SetBotProxy(size_t index, const std::string& proxy) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
+    if (index >= bots_.size()) return;
+    bots_[index].proxy = proxy;
+}
+
 void MultiBotManager::SetBotAutomation(size_t index, const BotAutomationConfig& config) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     bots_[index].automation = config;
     if (bots_[index].runtime) {
@@ -262,11 +325,13 @@ void MultiBotManager::SetBotAutomation(size_t index, const BotAutomationConfig& 
 }
 
 void MultiBotManager::SetBotLuaScript(size_t index, const std::string& script) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     bots_[index].luaScript = script;
 }
 
 void MultiBotManager::SyncDisplayNames() {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     for (auto& bot : bots_) {
         if (!bot.runtime) continue;
         std::string gid;
@@ -279,6 +344,7 @@ void MultiBotManager::SyncDisplayNames() {
 }
 
 void MultiBotManager::MoveBot(size_t index, int dx, int dy) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (!bot.runtime) return;
@@ -286,6 +352,7 @@ void MultiBotManager::MoveBot(size_t index, int dx, int dy) {
 }
 
 void MultiBotManager::InteractBot(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (!bot.runtime) return;
@@ -293,6 +360,7 @@ void MultiBotManager::InteractBot(size_t index) {
 }
 
 void MultiBotManager::StopBotLua(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (bot.runtime) {
@@ -306,7 +374,33 @@ void MultiBotManager::StopBotLua(size_t index) {
     bot.luaCancel.reset();
 }
 
+bool MultiBotManager::RunGlobalLua(const std::string& script) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
+    if (globalLuaRuntime_) globalLuaRuntime_->luaStopRequested.store(true);
+    if (globalLuaCancel_) globalLuaCancel_->store(true);
+    RetireThread(std::move(globalLuaThread_), std::move(globalLuaDone_));
+    globalLuaThread_.reset();
+    globalLuaDone_.reset();
+    auto rt = std::make_shared<BotRuntime>();
+    rt->accountName = "Global";
+    globalLuaRuntime_ = rt;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    globalLuaCancel_ = cancel;
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    globalLuaDone_ = done;
+    globalLuaThread_ = std::make_shared<std::thread>([rt, script, cancel, done]() {
+        if (!cancel->load()) {
+            rt->luaStopRequested.store(false);
+            rt->luaRunning.store(true);
+            RunBotLuaScript(rt, script);
+        }
+        done->store(true);
+    });
+    return true;
+}
+
 bool MultiBotManager::RunBotLua(size_t index, const std::string& script) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return false;
     auto& bot = bots_[index];
     if (!bot.runtime) bot.runtime = std::make_shared<BotRuntime>();
@@ -344,6 +438,7 @@ bool MultiBotManager::RunBotLua(size_t index, const std::string& script) {
 }
 
 void MultiBotManager::StartBot(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (bot.runtime) {
@@ -362,11 +457,15 @@ void MultiBotManager::StartBot(size_t index) {
     std::string prevMac = kDefaultMac;
     std::string prevGid = kDefaultRid;
     std::string prevRid = kDefaultRid;
+    std::string prevPlatform = kDefaultPlatformId;
+    bool prevBypass = false;
     if (bot.runtime) {
         std::lock_guard<std::mutex> lk(bot.runtime->mu);
         if (!bot.runtime->macAddr.empty()) prevMac = bot.runtime->macAddr;
         if (!bot.runtime->gidVal.empty()) prevGid = bot.runtime->gidVal;
         if (!bot.runtime->ridVal.empty()) prevRid = bot.runtime->ridVal;
+        if (!bot.runtime->platformId.empty()) prevPlatform = bot.runtime->platformId;
+        prevBypass = bot.runtime->bypassLogon;
     }
 
     bot.runtime = std::make_shared<BotRuntime>();
@@ -375,8 +474,10 @@ void MultiBotManager::StartBot(size_t index) {
     bot.runtime->macAddr = prevMac;
     bot.runtime->gidVal = prevGid;
     bot.runtime->ridVal = prevRid;
+    bot.runtime->platformId = prevPlatform;
+    bot.runtime->bypassLogon = prevBypass;
     bot.runtime->targetWorld = NormalizeWorldName(bot.targetWorld);
-    if (bot.runtime->targetWorld.empty()) bot.runtime->targetWorld = "EXIT";
+    if (bot.runtime->targetWorld == "EXIT") bot.runtime->targetWorld.clear();
     bot.runtime->SetStatus("Starting...");
     bot.runtime->running.store(true);
 
@@ -388,6 +489,11 @@ void MultiBotManager::StartBot(size_t index) {
     cfg.username = bot.username;
     cfg.password = bot.password;
     cfg.targetWorld = bot.runtime->targetWorld;
+    cfg.proxy = bot.proxy;
+    cfg.mac = prevMac;
+    cfg.rid = prevRid;
+    cfg.platform = prevPlatform;
+    cfg.bypassLogon = prevBypass;
     cfg.runtime = bot.runtime;
     auto done = std::make_shared<std::atomic<bool>>(false);
     bot.threadDone = done;
@@ -398,6 +504,7 @@ void MultiBotManager::StartBot(size_t index) {
 }
 
 void MultiBotManager::StopBot(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (bot.runtime) {
@@ -421,6 +528,7 @@ void MultiBotManager::StopBot(size_t index) {
 }
 
 void MultiBotManager::RemoveBot(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     StopBot(index);
     bots_.erase(bots_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -433,6 +541,7 @@ void MultiBotManager::StopAll() {
 }
 
 void MultiBotManager::WarpBot(size_t index, const std::string& targetWorld) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     std::string raw = Trim(targetWorld);
     std::string target;
     std::size_t bar = raw.find('|');
@@ -456,6 +565,7 @@ void MultiBotManager::WarpBot(size_t index, const std::string& targetWorld) {
 }
 
 void MultiBotManager::LeaveBot(size_t index) {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     if (index >= bots_.size()) return;
     auto& bot = bots_[index];
     if (!bot.runtime) return;
@@ -464,9 +574,9 @@ void MultiBotManager::LeaveBot(size_t index) {
     {
         std::lock_guard<std::mutex> lk(rt->mu);
         inWorld = rt->inWorld;
-        rt->targetWorld = "EXIT";
+        rt->targetWorld.clear();
     }
-    bot.targetWorld = "EXIT";
+    bot.targetWorld.clear();
     rt->warpPending.store(false);
     rt->manualWarp.store(false);
     if (!rt->running.load() || !inWorld) {
@@ -489,6 +599,7 @@ void MultiBotManager::StopClipboardListener() {
 }
 
 void MultiBotManager::PollClipboard() {
+    std::lock_guard<std::recursive_mutex> lock(botsMu_);
     std::vector<std::string> pending;
     {
         std::lock_guard<std::mutex> lock(clipboardMu_);

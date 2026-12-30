@@ -22,7 +22,7 @@ constexpr std::array<char, N> ObfEnc(const char (&s)[N]) {
     return out;
 }
 
-}  // namespace di::multibot
+} 
 
 #define OBF(s)                                                                                 \
     ([]() {                                                                                    \

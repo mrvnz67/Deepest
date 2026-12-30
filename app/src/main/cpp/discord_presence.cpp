@@ -87,7 +87,7 @@ Java_com_deepest_app_DiscordPresence_nativeUpdateActivity(
         if (stateValue.size() >= 2) activity.SetState(stateValue);
         discordpp::ActivityButton joinButton;
         joinButton.SetLabel("Join Here");
-        joinButton.SetUrl("https://github.com/mrvnz67/Deepest");
+        joinButton.SetUrl("https://discord.gg/3fDGZAQRMq");
         activity.AddButton(std::move(joinButton));
         g_client->UpdateRichPresence(
             std::move(activity), [](const discordpp::ClientResult& result) {

@@ -948,25 +948,31 @@ bool LoginAndFetchToken(HttpClient& client, const LoginInput& input, LoginResult
         out.oauthFlow = true;
         out.directLtoken = true;
         out.identity = MakeGoogleIdentity(parsed, true);
-        LoginIdentity ctId = out.identity;
-        std::string exchanged;
+        bool exchangedOk = false;
         std::string exErr;
-        if (log) log("exchanging custom token via checktoken...");
-        std::string clientData = BuildChecktokenClientData(ctId, server.meta, true);
-        bool exchangedOk = GoogleCheckToken(client, parsed.token, clientData, exchanged, exErr, stop);
-        if (!exchangedOk && !ctId.platformId.empty() && ctId.platformId != "0") {
-            ctId.platformId = "0";
-            clientData = BuildChecktokenClientData(ctId, server.meta, true);
-            exchanged.clear();
-            exErr.clear();
-            exchangedOk = GoogleCheckToken(client, parsed.token, clientData, exchanged, exErr, stop);
-        }
-        if (exchangedOk) {
-            out.sessionToken = exchanged;
-            if (log) log("custom token exchanged via checktoken");
-        } else {
+        if (input.bypassLtokenCheck) {
             out.sessionToken = parsed.token;
-            if (log) log("custom checktoken failed (" + exErr + "), using provided ltoken directly");
+            if (log) log("bypass_logon enabled, using provided ltoken directly");
+        } else {
+            LoginIdentity ctId = out.identity;
+            std::string exchanged;
+            if (log) log("exchanging custom token via checktoken...");
+            std::string clientData = BuildChecktokenClientData(ctId, server.meta, true);
+            exchangedOk = GoogleCheckToken(client, parsed.token, clientData, exchanged, exErr, stop);
+            if (!exchangedOk && !ctId.platformId.empty() && ctId.platformId != "0") {
+                ctId.platformId = "0";
+                clientData = BuildChecktokenClientData(ctId, server.meta, true);
+                exchanged.clear();
+                exErr.clear();
+                exchangedOk = GoogleCheckToken(client, parsed.token, clientData, exchanged, exErr, stop);
+            }
+            if (exchangedOk) {
+                out.sessionToken = exchanged;
+                if (log) log("custom token exchanged via checktoken");
+            } else {
+                out.sessionToken = parsed.token;
+                if (log) log("custom checktoken failed (" + exErr + "), using provided ltoken directly");
+            }
         }
         out.ok = true;
         if (log) log("direct ltoken login acquired" + std::string(parsed.localId.empty() ? "" : (" as " + parsed.localId)));

@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String[] TAB_NAMES = {
-            "Bots", "Fleet", "Proxy", "Automation", "Lua", "Items"
+            "Bots", "Fleet", "Proxy", "Lua Executor", "ItemsDB", "Settings"
     };
     private static final String GOOGLE_HELP =
             "Sign in with Google in the browser. After it finishes, copy the page URL (tap the address bar \u2192 Copy) "
@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
 
     public Snapshot snap = new Snapshot();
     public int selected = -1;
+    public java.util.Set<Integer> automationSyncTargets = java.util.Collections.emptySet();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
@@ -278,9 +279,9 @@ public class MainActivity extends Activity {
             case 0: currentScreen = new BotsScreen(this); break;
             case 1: currentScreen = new DashboardScreen(this); break;
             case 2: currentScreen = new ProxyScreen(this); break;
-            case 3: currentScreen = new AutomationScreen(this); break;
-            case 4: currentScreen = new LuaScreen(this); break;
-            default: currentScreen = new ItemsDbScreen(this); break;
+            case 3: currentScreen = new LuaScreen(this); break;
+            case 4: currentScreen = new ItemsDbScreen(this); break;
+            default: currentScreen = new SettingsScreen(this); break;
         }
         content.removeAllViews();
         content.addView(currentScreen.build(), new FrameLayout.LayoutParams(
@@ -378,10 +379,32 @@ public class MainActivity extends Activity {
                 if (changed && nv != null) patch.put(k, nv);
             }
             if (patch.length() > 0) {
-                NativeBridge.patchBotAutomation(index, patch.toString());
+                String patchJson = patch.toString();
+                NativeBridge.patchBotAutomation(index, patchJson);
+                for (Integer target : automationSyncTargets) {
+                    if (target == null) continue;
+                    int t = target;
+                    if (t == index || t < 0 || t >= snap.bots.size()) continue;
+                    NativeBridge.patchBotAutomation(t, patchJson);
+                }
             }
         } catch (Exception ignored) {
         }
+    }
+
+    public void applyAutomationToSyncTargets(int sourceIndex) {
+        reload();
+        if (sourceIndex < 0 || sourceIndex >= snap.bots.size()) return;
+        String full = snap.bots.get(sourceIndex).automation.toJson().toString();
+        boolean changed = false;
+        for (Integer target : automationSyncTargets) {
+            if (target == null) continue;
+            int t = target;
+            if (t == sourceIndex || t < 0 || t >= snap.bots.size()) continue;
+            NativeBridge.setBotAutomation(t, full);
+            changed = true;
+        }
+        if (changed) reload();
     }
 
     public void warpBot(int index, String target) {
@@ -474,6 +497,13 @@ public class MainActivity extends Activity {
         return url;
     }
 
+    private void addClipboardBot(String token) {
+        int idx = NativeBridge.addBot("", token);
+        if (idx < 0) return;
+        String proxy = ProxyScreen.pickAvailableProxy(this);
+        if (!proxy.isEmpty()) NativeBridge.setBotExtras(idx, proxy, "");
+    }
+
     private void pollClipboard() {
         long now = SystemClock.uptimeMillis();
         if (now - lastClipboardCheck < 800) return;
@@ -493,7 +523,7 @@ public class MainActivity extends Activity {
                 for (Snapshot.BotInfo b : snap.bots) {
                     if (b.token.equals(token)) return;
                 }
-                NativeBridge.addBot("", token);
+                addClipboardBot(token);
                 toast("Google token detected from clipboard");
                 reload();
                 return;
@@ -504,7 +534,7 @@ public class MainActivity extends Activity {
             for (Snapshot.BotInfo b : snap.bots) {
                 if (b.token.equals(text)) return;
             }
-            NativeBridge.addBot("", text);
+            addClipboardBot(text);
             toast("Token detected from clipboard");
             reload();
         } catch (Exception ignored) {}

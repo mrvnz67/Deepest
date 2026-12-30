@@ -14,13 +14,15 @@ public final class Snapshot {
         public String token = "";
         public String username = "";
         public String password = "";
-        public String targetWorld = "EXIT";
+        public String targetWorld = "";
+        public String proxy = "";
         public String luaScript = "";
         public AutomationConfig automation = new AutomationConfig();
         public boolean running;
         public boolean luaRunning;
         public boolean inWorld;
         public String status = "Idle";
+        public String moduleStatus = "";
         public String world = "";
         public String error = "";
         public String luaStatus = "Idle";
@@ -62,7 +64,22 @@ public final class Snapshot {
 
         public String statusLabel() {
             if (luaRunning) return "Run Lua Executor";
-            if (running && automation != null && automation.geigerEnabled) return "Auto Geiger";
+            if (running && automation != null) {
+                String mod = "";
+                if (automation.rotationEnabled) mod = "Rotation";
+                else if (automation.autoFarm) mod = "PNB";
+                else if (automation.moveEnabled) mod = "Move";
+                else if (automation.bfIdEnabled) mod = "BF ID";
+                else if (automation.spamEnabled) mod = "Spam";
+                else if (automation.plantEnabled) mod = "Plant";
+                else if (automation.harvestEnabled) mod = "Harvest";
+                else if (automation.geigerEnabled) mod = "Geiger";
+                else if (automation.ghostEnabled) mod = "Ghost";
+                if (!mod.isEmpty()) {
+                    String detail = moduleStatus != null && !moduleStatus.isEmpty() ? moduleStatus : (status != null && !status.isEmpty() && !"Idle".equalsIgnoreCase(status) ? status : "");
+                    return detail.isEmpty() ? mod : mod + " - " + detail;
+                }
+            }
             if (running) return "Running";
             return "Idle";
         }
@@ -95,6 +112,8 @@ public final class Snapshot {
     }
 
     public final List<BotInfo> bots = new ArrayList<>();
+    public final List<String> globalLuaLogs = new ArrayList<>();
+    public String globalLuaStatus = "Idle";
     public boolean parseOk = false;
 
     public int runningCount() {
@@ -134,7 +153,9 @@ public final class Snapshot {
                 b.token = o.optString("token", "");
                 b.username = o.optString("username", "");
                 b.password = o.optString("password", "");
-                b.targetWorld = o.optString("targetWorld", "EXIT");
+                b.targetWorld = o.optString("targetWorld", "");
+                if ("EXIT".equalsIgnoreCase(b.targetWorld)) b.targetWorld = "";
+                b.proxy = o.optString("proxy", "");
                 b.luaScript = o.optString("luaScript", "");
                 b.automation = AutomationConfig.fromJson(o.optJSONObject("automation"));
                 JSONObject rt = o.optJSONObject("runtime");
@@ -143,6 +164,7 @@ public final class Snapshot {
                     b.luaRunning = rt.optBoolean("luaRunning", false);
                     b.inWorld = rt.optBoolean("inWorld", false);
                     b.status = rt.optString("status", "Idle");
+                b.moduleStatus = rt.optString("moduleStatus", "");
                     b.world = rt.optString("world", "");
                     b.error = rt.optString("error", "");
                     b.luaStatus = rt.optString("luaStatus", "Idle");
@@ -229,6 +251,14 @@ public final class Snapshot {
                     }
                 }
                 s.bots.add(b);
+            }
+            JSONObject gl = root.optJSONObject("globalLua");
+            if (gl != null) {
+                s.globalLuaStatus = gl.optString("status", "Idle");
+                JSONArray glogs = gl.optJSONArray("logs");
+                if (glogs != null) {
+                    for (int k = 0; k < glogs.length(); ++k) s.globalLuaLogs.add(glogs.optString(k, ""));
+                }
             }
         } catch (Exception e) {
             try {

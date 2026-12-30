@@ -14,14 +14,18 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.util.Random;
+
 public class BotAddDialog {
+    private static final String HEX = "0123456789ABCDEF";
+    private static final String BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
     private final MainActivity act;
     private final Runnable afterChange;
+    private final Random rng = new Random();
 
     private AlertDialog dialog;
-    private int mode = 0;
-    private EditText name, token, user, pass, customEmail, customMac, customRid, customWk, customHash, customPlatform, customToken;
-    private LinearLayout form;
+    private EditText idName, ident, pass, mac, rid, wk, hash, platform, otp, proxy;
     private TextView message;
     private boolean messageError = false;
 
@@ -35,44 +39,82 @@ public class BotAddDialog {
     }
 
     private void open() {
-        mode = 0;
         LinearLayout content = Ui.col(act);
-        content.setPadding(Ui.dp(16), Ui.dp(4), Ui.dp(16), Ui.dp(12));
+        content.setPadding(Ui.dp(14), Ui.dp(2), Ui.dp(14), Ui.dp(10));
 
         message = Ui.text(act, "", 11.5f, Ui.SUCCESS, false);
-        message.setPadding(0, Ui.dp(2), 0, Ui.dp(6));
-
-        LinearLayout modeRow = Ui.row(act);
-        String[] modes = {"Google token", "GrowID", "Custom"};
-        TextView[] modeBtns = new TextView[3];
-        for (int i = 0; i < 3; ++i) {
-            final int m = i;
-            modeBtns[i] = Ui.button(act, modes[i], i == 0, false);
-            LinearLayout.LayoutParams mlp = Ui.lp(0, Ui.dp(32), 1f);
-            if (i > 0) mlp.leftMargin = Ui.dp(8);
-            modeBtns[i].setOnClickListener(v -> {
-                mode = m;
-                for (int k = 0; k < 3; ++k) styleModeBtn(modeBtns[k], k == mode);
-                rebuildForm();
-                message.setText("");
-            });
-            modeRow.addView(modeBtns[i], mlp);
-        }
-        content.addView(modeRow, Ui.matchWidth());
-        content.addView(spaceY(8));
-
-        form = Ui.col(act);
-        content.addView(form, Ui.matchWidth());
-
+        message.setPadding(0, Ui.dp(1), 0, Ui.dp(4));
         content.addView(message, Ui.matchWidth());
-        content.addView(spaceY(4));
+
+        idName = Ui.input(act, "Enter ID / Email [Optional]");
+        ident = Ui.input(act, "Enter GrowID / Mail / LToken / Token");
+        pass = Ui.input(act, "Enter Password");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        mac = Ui.input(act, "Enter MAC [Optional]");
+        rid = Ui.input(act, "Enter RID [Optional]");
+        wk = Ui.input(act, "Enter WK [Optional]");
+        hash = Ui.input(act, "Enter Hash [Optional]");
+        platform = Ui.input(act, "Enter Platform [Optional]");
+        otp = Ui.input(act, "Enter OTP Secret [Optional]");
+        proxy = Ui.input(act, "Enter Custom Proxy [Optional]");
+        String autoProxy = ProxyScreen.pickAvailableProxy(act);
+        if (!autoProxy.isEmpty()) proxy.setText(autoProxy);
+
+        addField(content, ident);
+        addField(content, idName);
+        addField(content, pass);
+        addField(content, mac);
+        addField(content, rid);
+        addField(content, wk);
+        addField(content, hash);
+        addField(content, platform);
+        addField(content, otp);
+        addField(content, proxy);
+
+        TextView addBtn = Ui.button(act, "Add bot", true, false);
+        addBtn.setOnClickListener(v -> submit());
+        content.addView(addBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(30)));
+        content.addView(spaceY(6));
+
+        LinearLayout row1 = Ui.row(act);
+        TextView paste = Ui.button(act, "Paste clipboard", false, false);
+        paste.setOnClickListener(v -> {
+            String clip = readClipboard();
+            if (clip.isEmpty()) return;
+            String extracted = MainActivity.extractGoogleToken(clip);
+            if (!extracted.isEmpty()) {
+                ident.setText(extracted);
+                setMessage("Google token extracted from clipboard.", false);
+            } else {
+                ident.setText(clip);
+            }
+        });
+        row1.addView(paste, Ui.lp(0, Ui.dp(30), 1f));
+        TextView openLogin = Ui.button(act, "Google login", false, false);
+        LinearLayout.LayoutParams olp = Ui.lp(0, Ui.dp(30), 1f);
+        olp.leftMargin = Ui.dp(8);
+        openLogin.setOnClickListener(v -> {
+            setMessage("Preparing Google login...", false);
+            act.startGoogleLogin(new MainActivity.GoogleLoginCallback() {
+                @Override public void onToken(String tokenValue) {
+                    if (ident != null) ident.setText(tokenValue);
+                    setMessage("Google token captured. Click Add bot.", false);
+                }
+                @Override public void onMessage(String msg, boolean error) {
+                    setMessage(msg, error);
+                }
+            });
+        });
+        row1.addView(openLogin, olp);
+        content.addView(row1, Ui.matchWidth());
+        content.addView(spaceY(6));
 
         LinearLayout bottom = Ui.row(act);
         TextView loadBtn = Ui.button(act, "Load bot", false, false);
         loadBtn.setOnClickListener(v -> loadBots());
-        bottom.addView(loadBtn, Ui.lp(0, Ui.dp(32), 1f));
+        bottom.addView(loadBtn, Ui.lp(0, Ui.dp(30), 1f));
         TextView closeBtn = Ui.button(act, "Close", false, false);
-        LinearLayout.LayoutParams clp = Ui.lp(0, Ui.dp(32), 1f);
+        LinearLayout.LayoutParams clp = Ui.lp(0, Ui.dp(30), 1f);
         clp.leftMargin = Ui.dp(8);
         closeBtn.setOnClickListener(v -> {
             if (dialog != null) dialog.dismiss();
@@ -80,126 +122,26 @@ public class BotAddDialog {
         bottom.addView(closeBtn, clp);
         content.addView(bottom, Ui.matchWidth());
 
-        rebuildForm();
         ScrollView sv = Ui.scroll(act, content);
         dialog = act.showDialog("Add bot", sv);
+        if (dialog.getWindow() != null) {
+            int wpx = Math.min(Ui.dp(320), (int) (act.getResources().getDisplayMetrics().widthPixels * 0.70f));
+            dialog.getWindow().setLayout(wpx, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         dialog.setOnDismissListener(d -> act.cancelGoogleLogin());
+    }
+
+    private void addField(LinearLayout parent, EditText field) {
+        field.setMinHeight(Ui.dp(28));
+        field.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+        parent.addView(field, Ui.matchWidth());
+        parent.addView(spaceY(4));
     }
 
     private View spaceY(int dp) {
         View v = new View(act);
         v.setLayoutParams(new LinearLayout.LayoutParams(1, Ui.dp(dp)));
         return v;
-    }
-
-    private void styleModeBtn(TextView b, boolean active) {
-        b.setBackground(Ui.pressable(active ? Ui.ROW_ACTIVE : 0xFF0C131D,
-                active ? Ui.HOVER : Ui.HOVER, 8f, active ? Ui.BORDER_SOFT : Ui.BORDER, 1f));
-        b.setTextColor(active ? Ui.TEXT : Ui.TEXT_SECONDARY);
-    }
-
-    private void rebuildForm() {
-        if (form == null) return;
-        form.removeAllViews();
-        int labelW = Ui.compact() ? 56 : 64;
-        name = Ui.inputValue(act, "Display name", name == null ? "" : name.getText().toString());
-        form.addView(Ui.fieldRow(act, "Name", name, labelW), Ui.matchWidth());
-        form.addView(spaceY(6));
-        if (mode == 0) {
-            token = Ui.inputValue(act, "Token record (refresh|cid|mac|wk), ID|MAC|RID|PLATFORM|LTOKEN or provider token",
-                    token == null ? "" : token.getText().toString());
-            form.addView(Ui.fieldRow(act, "Token", token, labelW), Ui.matchWidth());
-            form.addView(spaceY(6));
-            LinearLayout row1 = Ui.row(act);
-            TextView paste = Ui.button(act, "Paste clipboard", false, false);
-            paste.setOnClickListener(v -> {
-                String clip = readClipboard();
-                if (clip.isEmpty() || token == null) return;
-                String extracted = MainActivity.extractGoogleToken(clip);
-                if (!extracted.isEmpty()) {
-                    token.setText(extracted);
-                    setMessage("Google token extracted from clipboard.", false);
-                } else {
-                    token.setText(clip);
-                }
-            });
-            row1.addView(paste, Ui.lp(0, Ui.dp(32), 1f));
-            TextView openLogin = Ui.button(act, "Open Google login", false, false);
-            LinearLayout.LayoutParams olp = Ui.lp(0, Ui.dp(32), 1f);
-            olp.leftMargin = Ui.dp(8);
-            openLogin.setOnClickListener(v -> {
-                setMessage("Preparing Google login...", false);
-                act.startGoogleLogin(new MainActivity.GoogleLoginCallback() {
-                    @Override public void onToken(String tokenValue) {
-                        if (token != null) token.setText(tokenValue);
-                        setMessage("Google token captured. Click Add Google Bot.", false);
-                    }
-                    @Override public void onMessage(String msg, boolean error) {
-                        setMessage(msg, error);
-                    }
-                });
-            });
-            row1.addView(openLogin, olp);
-            form.addView(row1, Ui.matchWidth());
-            form.addView(spaceY(6));
-            TextView addGoogle = Ui.button(act, "Add Google bot", true, false);
-            addGoogle.setOnClickListener(v -> submit());
-            form.addView(addGoogle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
-        } else if (mode == 1) {
-            user = Ui.inputValue(act, "GrowID username", user == null ? "" : user.getText().toString());
-            pass = Ui.inputValue(act, "Password", pass == null ? "" : pass.getText().toString());
-            pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            form.addView(Ui.fieldRow(act, "Username", user, labelW), Ui.matchWidth());
-            form.addView(spaceY(6));
-            form.addView(Ui.fieldRow(act, "Password", pass, labelW), Ui.matchWidth());
-            form.addView(spaceY(6));
-            TextView addGrow = Ui.button(act, "Add GrowID bot", true, false);
-            addGrow.setOnClickListener(v -> submit());
-            form.addView(addGrow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
-        } else {
-            customEmail = Ui.inputValue(act, "Email", customEmail == null ? "" : customEmail.getText().toString());
-            customMac = Ui.inputValue(act, "MAC (xx:xx:xx:xx:xx:xx)", customMac == null ? "" : customMac.getText().toString());
-            customRid = Ui.inputValue(act, "RID (32 hex)", customRid == null ? "" : customRid.getText().toString());
-            customWk = Ui.inputValue(act, "WK (32 hex)", customWk == null ? "" : customWk.getText().toString());
-            customHash = Ui.inputValue(act, "Hash", customHash == null ? "" : customHash.getText().toString());
-            customPlatform = Ui.inputValue(act, "Platform (e.g. 2)", customPlatform == null ? "2" : customPlatform.getText().toString());
-            customToken = Ui.inputValue(act, "LToken", customToken == null ? "" : customToken.getText().toString());
-            form.addView(Ui.fieldRow(act, "Email", customEmail, labelW), Ui.matchWidth());
-            form.addView(spaceY(5));
-            LinearLayout macRow = Ui.row(act);
-            macRow.addView(Ui.label(act, "MAC", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(labelW), ViewGroup.LayoutParams.WRAP_CONTENT));
-            macRow.addView(customMac, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView ridLabel = Ui.label(act, "RID", Ui.TEXT_SECONDARY, 12f);
-            LinearLayout.LayoutParams rllp = Ui.lp(Ui.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
-            rllp.leftMargin = Ui.dp(8);
-            macRow.addView(ridLabel, rllp);
-            macRow.addView(customRid, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            form.addView(macRow, Ui.matchWidth());
-            form.addView(spaceY(5));
-            LinearLayout wkRow = Ui.row(act);
-            wkRow.addView(Ui.label(act, "WK", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(labelW), ViewGroup.LayoutParams.WRAP_CONTENT));
-            wkRow.addView(customWk, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView hashLabel = Ui.label(act, "Hash", Ui.TEXT_SECONDARY, 12f);
-            LinearLayout.LayoutParams hllp = Ui.lp(Ui.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT);
-            hllp.leftMargin = Ui.dp(8);
-            wkRow.addView(hashLabel, hllp);
-            wkRow.addView(customHash, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            form.addView(wkRow, Ui.matchWidth());
-            form.addView(spaceY(5));
-            LinearLayout platRow = Ui.row(act);
-            platRow.addView(Ui.label(act, "Platform", Ui.TEXT_SECONDARY, 12f), Ui.lp(Ui.dp(labelW), ViewGroup.LayoutParams.WRAP_CONTENT));
-            platRow.addView(customPlatform, Ui.lp(Ui.dp(80), ViewGroup.LayoutParams.WRAP_CONTENT));
-            TextView ltokLabel = Ui.label(act, "LToken", Ui.TEXT_SECONDARY, 12f);
-            LinearLayout.LayoutParams llp = Ui.lp(Ui.dp(54), ViewGroup.LayoutParams.WRAP_CONTENT);
-            llp.leftMargin = Ui.dp(8);
-            platRow.addView(ltokLabel, llp);
-            platRow.addView(customToken, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            form.addView(platRow, Ui.matchWidth());
-            form.addView(spaceY(6));
-            TextView addCustom = Ui.button(act, "Add custom bot", true, false);
-            addCustom.setOnClickListener(v -> submit());
-            form.addView(addCustom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(32)));
-        }
     }
 
     private String readClipboard() {
@@ -234,57 +176,158 @@ public class BotAddDialog {
         act.toast(toastText);
     }
 
+    private String randomHex(int len) {
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; ++i) sb.append(HEX.charAt(rng.nextInt(16)));
+        return sb.toString();
+    }
+
+    private String randomDigits(int len) {
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; ++i) sb.append((char) ('0' + rng.nextInt(10)));
+        return sb.toString();
+    }
+
+    private String randomMac() {
+        StringBuilder sb = new StringBuilder(17);
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) sb.append(':');
+            sb.append(HEX.charAt(rng.nextInt(16)));
+            sb.append(HEX.charAt(rng.nextInt(16)));
+        }
+        return sb.toString();
+    }
+
+    private String randomBase32(int len) {
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; ++i) sb.append(BASE32.charAt(rng.nextInt(BASE32.length())));
+        return sb.toString();
+    }
+
+    private static boolean isHex(String s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); ++i) {
+            if (Character.digit(s.charAt(i), 16) < 0) return false;
+        }
+        return true;
+    }
+
+    private static String[] parseColonRecord(String line) {
+        int colon = line.indexOf(':');
+        int bar = line.indexOf('|');
+        int cut = colon < 0 ? bar : (bar < 0 ? colon : Math.min(colon, bar));
+        if (cut <= 0 || cut + 1 >= line.length()) return null;
+        String email = line.substring(0, cut);
+        String[] seg = line.substring(cut + 1).split(":", -1);
+        if (seg.length < 9) return null;
+        String platform = "0";
+        int n = seg.length;
+        if (n >= 10) {
+            String last = seg[n - 1];
+            if (!last.equals("0") && !last.equals("2")) return null;
+            platform = last;
+            --n;
+        }
+        StringBuilder mac = new StringBuilder();
+        for (int i = 0; i < 6; ++i) {
+            if (seg[i].length() != 2 || !isHex(seg[i])) return null;
+            if (i > 0) mac.append(':');
+            mac.append(seg[i]);
+        }
+        StringBuilder token = new StringBuilder(seg[8]);
+        for (int i = 9; i < n; ++i) token.append(':').append(seg[i]);
+        return new String[]{email, mac.toString(), seg[6], seg[7], token.toString(), platform};
+    }
+
     private void submit() {
         setMessage("", false);
-        String nameValue = fieldText(name);
-        if (mode == 0) {
-            String tokenValue = fieldText(token);
-            if (MainActivity.looksLikeGoogleJson(tokenValue)) {
-                String extracted = MainActivity.extractGoogleToken(tokenValue);
-                if (!extracted.isEmpty()) tokenValue = extracted;
-            }
+        String identValue = fieldText(ident);
+        String passValue = fieldText(pass);
+        if (identValue.isEmpty()) {
+            setMessage("GrowID / Mail / LToken / Token is required.", true);
+            return;
+        }
+        String idValue = fieldText(idName);
+        String macValue = fieldText(mac);
+        String ridValue = fieldText(rid);
+        String wkValue = fieldText(wk);
+        String hashValue = fieldText(hash);
+        String platformValue = fieldText(platform);
+        String otpValue = fieldText(otp);
+        String proxyValue = fieldText(proxy);
+        if (proxyValue.isEmpty()) proxyValue = ProxyScreen.pickAvailableProxy(act);
+        if (otpValue.isEmpty()) otpValue = randomBase32(16);
+
+        int idx = -1;
+        String doneText = "";
+        boolean custom = false;
+        if (MainActivity.looksLikeGoogleJson(identValue)) {
+            String tokenValue = MainActivity.extractGoogleToken(identValue);
             if (tokenValue.isEmpty()) {
-                setMessage("Token is required.", true);
+                setMessage("Invalid Google token JSON.", true);
                 return;
             }
             if (!NativeBridge.validateToken(tokenValue)) {
                 setMessage("Invalid token record.", true);
                 return;
             }
-            int idx = NativeBridge.addBot(nameValue, tokenValue);
-            act.selected = idx;
-            finishAdd("Google bot added");
-        } else if (mode == 1) {
-            String userValue = fieldText(user);
-            String passValue = fieldText(pass);
-            if (userValue.isEmpty() || passValue.isEmpty()) {
-                setMessage("Username and password are required.", true);
-                return;
+            idx = NativeBridge.addBot("", tokenValue);
+            doneText = "Google bot added";
+        } else if (identValue.contains("|")) {
+            if (NativeBridge.validateToken(identValue)) {
+                idx = NativeBridge.addBot("", identValue);
+                doneText = "Token bot added";
+            } else {
+                String[] rec = parseColonRecord(identValue);
+                if (rec == null) {
+                    setMessage("Invalid token record.", true);
+                    return;
+                }
+                if (idValue.isEmpty()) idValue = rec[0];
+                if (macValue.isEmpty()) macValue = rec[1];
+                if (ridValue.isEmpty()) ridValue = rec[2];
+                if (wkValue.isEmpty()) wkValue = rec[3];
+                identValue = rec[4];
+                if (platformValue.isEmpty()) platformValue = rec[5];
+                custom = true;
             }
-            int idx = NativeBridge.addGrowIdBot(nameValue, userValue, passValue);
-            act.selected = idx;
-            finishAdd("GrowID bot added");
+        } else if (!passValue.isEmpty()) {
+            idx = NativeBridge.addGrowIdBot("", identValue, passValue);
+            doneText = "GrowID bot added";
+        } else if (identValue.startsWith("1//")) {
+            idx = NativeBridge.addBot("", identValue);
+            doneText = "Google bot added";
         } else {
-            String email = fieldText(customEmail);
-            String mac = fieldText(customMac);
-            String rid = fieldText(customRid);
-            String wk = fieldText(customWk);
-            String hash = fieldText(customHash);
-            String plat = fieldText(customPlatform);
-            String ltoken = fieldText(customToken);
-            if (email.isEmpty() || mac.isEmpty() || rid.isEmpty() || wk.isEmpty() || hash.isEmpty() || plat.isEmpty() || ltoken.isEmpty()) {
-                setMessage("All custom fields are required.", true);
-                return;
+            String[] rec = parseColonRecord(identValue);
+            if (rec != null) {
+                if (idValue.isEmpty()) idValue = rec[0];
+                if (macValue.isEmpty()) macValue = rec[1];
+                if (ridValue.isEmpty()) ridValue = rec[2];
+                if (wkValue.isEmpty()) wkValue = rec[3];
+                identValue = rec[4];
+                if (platformValue.isEmpty()) platformValue = rec[5];
             }
-            String tokenValue = email + "|" + mac + ":" + rid + ":" + wk + ":" + hash + ":" + ltoken + "|" + plat;
+            custom = true;
+        }
+        if (custom) {
+            if (idValue.isEmpty()) idValue = identValue.contains("@") ? identValue : "bot" + randomDigits(5);
+            if (macValue.isEmpty()) macValue = randomMac();
+            if (ridValue.isEmpty()) ridValue = randomHex(32);
+            if (wkValue.isEmpty()) wkValue = "NONE0";
+            if (hashValue.isEmpty()) hashValue = "-" + randomDigits(10);
+            if (platformValue.isEmpty()) platformValue = "2";
+            String tokenValue = idValue + "|" + macValue + "|" + ridValue + "|" + wkValue + "|" +
+                    hashValue + "|" + identValue + "|" + platformValue;
             if (!NativeBridge.validateToken(tokenValue)) {
                 setMessage("Invalid custom token record.", true);
                 return;
             }
-            int idx = NativeBridge.addBot(nameValue, tokenValue);
-            act.selected = idx;
-            finishAdd("Custom bot added");
+            idx = NativeBridge.addBot("", tokenValue);
+            doneText = "Custom bot added";
         }
+        NativeBridge.setBotExtras(idx, proxyValue, otpValue);
+        act.selected = idx;
+        finishAdd(doneText);
     }
 
     private void loadBots() {

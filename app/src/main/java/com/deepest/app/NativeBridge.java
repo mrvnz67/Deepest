@@ -13,6 +13,8 @@ public final class NativeBridge {
     public static native int addGrowIdBot(String name, String username, String password);
     public static native void setBotConfig(int index, String name, String loginMode, String token,
                                             String username, String password, String targetWorld);
+    public static native void setBotExtras(int index, String proxy, String otpSecret);
+    public static native void setProxyPool(String encoded);
     public static native void removeBot(int index);
     public static native void startBot(int index);
     public static native void stopBot(int index);
@@ -25,6 +27,7 @@ public final class NativeBridge {
     public static native void patchBotAutomation(int index, String patchJson);
     public static native void setBotLuaScript(int index, String script);
     public static native boolean runBotLua(int index, String script);
+    public static native boolean runGlobalLua(String script);
     public static native void stopBotLua(int index);
     public static native boolean validateToken(String token);
     public static native String generateGoogleLink();

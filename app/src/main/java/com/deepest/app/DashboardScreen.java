@@ -20,6 +20,8 @@ public class DashboardScreen implements TabScreen {
 
     private final MainActivity act;
     private LinearLayout rowsBox;
+    private float growIdW = W_GROWID;
+    private float tableWidthDp = TABLE_W;
     private String rowsSig = "";
     private TextView statBots, statRun, statWorld, statLua;
     private final Set<Long> selectedIds = new HashSet<>();
@@ -37,6 +39,10 @@ public class DashboardScreen implements TabScreen {
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
         sv.setBackgroundColor(Ui.BG);
+        float availTableDp = Math.max(320f, Ui.contentDp() - 48f);
+        float extra = Math.max(0f, availTableDp - TABLE_W);
+        growIdW = W_GROWID + extra;
+        tableWidthDp = TABLE_W + extra;
         LinearLayout root = Ui.col(act);
         root.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
@@ -57,7 +63,7 @@ public class DashboardScreen implements TabScreen {
         tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
         selectAllBox = new CheckBox(act);
         selectAllBox.setText("Select all");
-        selectAllBox.setTextColor(Ui.TEXT_SECONDARY);
+        selectAllBox.setTextColor(Ui.TABLE_TEXT2);
         selectAllBox.setTextSize(11.5f);
         selectAllBox.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         selectAllBox.setPadding(0, 0, 0, 0);
@@ -71,7 +77,7 @@ public class DashboardScreen implements TabScreen {
 
         CheckBox hiddenBox = new CheckBox(act);
         hiddenBox.setText("Hidden");
-        hiddenBox.setTextColor(Ui.TEXT_SECONDARY);
+        hiddenBox.setTextColor(Ui.TABLE_TEXT2);
         hiddenBox.setTextSize(11.5f);
         hiddenBox.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         hiddenBox.setPadding(0, 0, 0, 0);
@@ -87,12 +93,12 @@ public class DashboardScreen implements TabScreen {
 
         HorizontalScrollView tableScroll = new HorizontalScrollView(act);
         tableScroll.setHorizontalScrollBarEnabled(true);
-        tableScroll.setFillViewport(false);
+        tableScroll.setFillViewport(true);
         LinearLayout tableBody = Ui.col(act);
-        tableBody.addView(buildHeader(), Ui.lp(Ui.dp(TABLE_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tableBody.addView(buildHeader(), Ui.lp(Ui.dp(tableWidthDp), ViewGroup.LayoutParams.WRAP_CONTENT));
         tableBody.addView(Ui.divider(act));
         rowsBox = Ui.col(act);
-        tableBody.addView(rowsBox, Ui.lp(Ui.dp(TABLE_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tableBody.addView(rowsBox, Ui.lp(Ui.dp(tableWidthDp), ViewGroup.LayoutParams.WRAP_CONTENT));
         tableScroll.addView(tableBody, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         tableCard.addView(tableScroll, Ui.matchWidth());
@@ -141,7 +147,7 @@ public class DashboardScreen implements TabScreen {
         r.setGravity(android.view.Gravity.CENTER_VERTICAL);
         r.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(8), Ui.dp(6));
         r.addView(headCell(""), colLp(W_CHK, false));
-        r.addView(headCell("GrowID"), colLp(W_GROWID, false));
+        r.addView(headCell("GrowID"), colLp(growIdW, false));
         r.addView(headCell("Level"), colLp(W_LEVEL, false));
         r.addView(headCell("PlayTime"), colLp(W_PLAY, false));
         r.addView(headCell("Mode"), colLp(W_MODE, false));
@@ -154,7 +160,7 @@ public class DashboardScreen implements TabScreen {
     }
 
     private TextView headCell(String text) {
-        TextView t = Ui.text(act, text, 10.5f, Ui.MUTED, true);
+        TextView t = Ui.text(act, text, 10.5f, Ui.TABLE_HEAD, true);
         t.setMaxLines(1);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
@@ -202,6 +208,7 @@ public class DashboardScreen implements TabScreen {
             selectedIds.clear();
             updateSelectAll(false);
             TextView empty = Ui.hint(act, "No bot accounts yet. Open the Bots tab to add a Google token, GrowID account, or custom token.");
+            empty.setTextColor(Ui.TABLE_TEXT2);
             empty.setPadding(Ui.dp(4), Ui.dp(12), Ui.dp(4), Ui.dp(12));
             rowsBox.addView(empty);
             rowsSig = buildRowsSignature();
@@ -217,7 +224,8 @@ public class DashboardScreen implements TabScreen {
             LinearLayout r = Ui.row(act);
             r.setGravity(android.view.Gravity.CENTER_VERTICAL);
             r.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
-            r.setBackground(sel ? Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f) : null);
+            r.setBackground(sel ? Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f)
+                    : Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
             r.setClickable(true);
             r.setOnClickListener(v -> {
                 act.selectBot(idx);
@@ -235,20 +243,20 @@ public class DashboardScreen implements TabScreen {
             LinearLayout.LayoutParams cblp = colLp(W_CHK, false);
             cblp.rightMargin = Ui.dp(GAP);
             r.addView(cb, cblp);
-            r.addView(cell(growIdLabel(b), Ui.TEXT, 12f, sel), colLp(W_GROWID, false));
-            r.addView(cell(b.level > 0 ? String.valueOf(b.level) : "-", Ui.TEXT_SECONDARY, 11.5f, false), colLp(W_LEVEL, false));
-            r.addView(cell(b.playtime == null || b.playtime.isEmpty() ? "-" : b.playtime, Ui.TEXT_SECONDARY, 11.5f, false), colLp(W_PLAY, false));
-            r.addView(cell(b.modeLabel(), Ui.TEXT_SECONDARY, 11.5f, false), colLp(W_MODE, false));
-            r.addView(cell(b.world == null || b.world.isEmpty() ? "-" : b.world, Ui.TEXT, 11.5f, false), colLp(W_WORLD, false));
-            r.addView(cell(b.hasPos ? b.tileX + ", " + b.tileY : "-", Ui.TEXT_SECONDARY, 11.5f, false), colLp(W_POS, false));
-            android.widget.TextView gemsCell = cell(String.valueOf(b.gems), Ui.TEXT_SECONDARY, 11.5f, false);
+            r.addView(cell(growIdLabel(b), Ui.TABLE_TEXT, 12f, sel), colLp(growIdW, false));
+            r.addView(cell(b.level > 0 ? String.valueOf(b.level) : "-", Ui.TABLE_TEXT2, 11.5f, false), colLp(W_LEVEL, false));
+            r.addView(cell(b.playtime == null || b.playtime.isEmpty() ? "-" : b.playtime, Ui.TABLE_TEXT2, 11.5f, false), colLp(W_PLAY, false));
+            r.addView(cell(b.modeLabel(), Ui.TABLE_TEXT2, 11.5f, false), colLp(W_MODE, false));
+            r.addView(cell(b.world == null || b.world.isEmpty() ? "-" : b.world, Ui.TABLE_TEXT, 11.5f, false), colLp(W_WORLD, false));
+            r.addView(cell(b.hasPos ? b.tileX + ", " + b.tileY : "-", Ui.TABLE_TEXT2, 11.5f, false), colLp(W_POS, false));
+            android.widget.TextView gemsCell = cell(String.valueOf(b.gems), Ui.TABLE_TEXT2, 11.5f, false);
             gemsCell.setTypeface(android.graphics.Typeface.MONOSPACE);
             r.addView(gemsCell, colLp(W_GEMS, false));
-            android.widget.TextView pingCell = cell(b.ping > 0 ? b.ping + " ms" : "-", Ui.TEXT_SECONDARY, 11.5f, false);
+            android.widget.TextView pingCell = cell(b.ping > 0 ? b.ping + " ms" : "-", Ui.TABLE_TEXT2, 11.5f, false);
             pingCell.setTypeface(android.graphics.Typeface.MONOSPACE);
             r.addView(pingCell, colLp(W_PING, false));
-            r.addView(cell("-", Ui.TEXT_SECONDARY, 11.5f, false), colLp(W_MALADY, true));
-            rowsBox.addView(r, Ui.lp(Ui.dp(TABLE_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+            r.addView(cell("-", Ui.TABLE_TEXT2, 11.5f, false), colLp(W_MALADY, true));
+            rowsBox.addView(r, Ui.lp(Ui.dp(tableWidthDp), ViewGroup.LayoutParams.WRAP_CONTENT));
             if (i + 1 < act.snap.bots.size()) rowsBox.addView(Ui.divider(act));
         }
         updateSelectAll(!act.snap.bots.isEmpty() && selectedIds.size() == act.snap.bots.size());

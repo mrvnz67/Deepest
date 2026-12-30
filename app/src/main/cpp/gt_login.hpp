@@ -66,6 +66,7 @@ struct LoginInput {
     std::string username;
     std::string password;
     std::string token;
+    bool bypassLtokenCheck = false;
 };
 
 struct LoginResult {

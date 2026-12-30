@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -147,10 +147,13 @@ struct BotAutomationConfig {
     bool autoFarm = false;
     bool autoCollect = false;
     bool antiTakeGems = false;
+    bool antiTakeItems = false;
+    std::string antiTakeItemIds;
     bool antiGhost = false;
-    bool fastDice = false;
-    bool fishing = false;
     bool pathFinder = false;
+    std::string pnbSeedStorage;
+    int pnbPosX = 0;
+    int pnbPosY = 0;
     bool put = true;
     bool breakBlocks = true;
     bool collect = true;
@@ -189,15 +192,6 @@ struct BotAutomationConfig {
     int rotationDoorDelayMs = 1000;
     int rotationToDrop = 5;
     int rotationToGet = 100;
-    bool fishingEnabled = false;
-    int fishingCastDelayMs = 1200;
-    int fishingReelDelayMs = 350;
-    bool chemystechEnabled = false;
-    int chemystechStepDelayMs = 500;
-    int chemystechMaxRounds = 5;
-    bool wolfEnabled = false;
-    int wolfAttackDelayMs = 400;
-    int wolfSearchRadius = 8;
 
     bool autoDisconnect = false;
     bool autoDisconnectWhenMods = true;
@@ -219,6 +213,7 @@ struct BotAutomationConfig {
     std::string bfIdWordlist;
 
     bool moveEnabled = false;
+    bool moveRestock = false;
     int moveTargetX = 0;
     int moveTargetY = 0;
     int moveStepDelayMs = 150;
@@ -231,6 +226,7 @@ struct BotAutomationConfig {
     bool plantEnabled = false;
     int plantSeedId = 3;
     std::string plantWorld;
+    std::string plantWorlds;
     std::string plantStorageWorld;
     int plantDelayMs = 250;
     int plantStorageDelayMs = 500;
@@ -239,8 +235,11 @@ struct BotAutomationConfig {
     bool harvestOnly = false;
     int harvestTreeId = 3;
     std::string harvestWorld;
+    std::string harvestWorlds;
     std::string harvestStorageWorld;
     int harvestDelayMs = 250;
+    bool harvestTrash = false;
+    bool harvestUseFuel = false;
 
     bool geigerEnabled = false;
     std::string geigerHuntWorlds;
@@ -258,6 +257,7 @@ struct BotAutomationConfig {
     int geigerMaxY = 53;
     int geigerWorldWidth = 100;
     std::string geigerDropIds;
+    std::string geigerWebhook;
 
     bool ghostEnabled = false;
     int ghostNpcType = 1;
@@ -269,6 +269,7 @@ struct BotAutomationConfig {
     int ghostPlaceDelayMs = 100;
     std::string ghostWorld;
     std::string ghostStorageWorld;
+    std::string ghostJarWorld;
 };
 
 struct BotRuntime {
@@ -276,6 +277,7 @@ struct BotRuntime {
     std::string accountName;
     std::string growId;
     std::string status = "Idle";
+    std::string moduleStatus;
     std::string world;
     std::string error;
     bool loginRejected = false;
@@ -338,6 +340,8 @@ struct BotRuntime {
     std::string macAddr;
     std::string gidVal;
     std::string ridVal;
+    std::string platformId;
+    bool bypassLogon = false;
 
     bool movePending = false;
     int moveDx = 0;
@@ -368,7 +372,7 @@ struct BotRuntime {
     std::atomic<bool> stopRequested{false};
     std::atomic<bool> warpPending{false};
     std::atomic<bool> manualWarp{false};
-    std::string targetWorld = "EXIT";
+    std::string targetWorld;
 
     // Outbound packet queues for Lua API compatibility
     std::mutex outMu;
@@ -385,6 +389,7 @@ struct BotRuntime {
     }
 
     void SetStatus(const std::string& value);
+    void SetModuleStatus(const std::string& value);
     void SetWorld(const std::string& value, bool joined);
     void SetError(const std::string& value);
     void SetGems(int value);
@@ -409,7 +414,9 @@ struct BotAccount {
     std::string token;
     std::string username;
     std::string password;
-    std::string targetWorld = "EXIT";
+    std::string targetWorld;
+    std::string proxy;
+    std::string otpSecret;
     BotAutomationConfig automation;
     std::string luaScript;
     std::shared_ptr<BotRuntime> runtime;
@@ -429,8 +436,8 @@ public:
 
     ~MultiBotManager();
 
-    void AddBot(const std::string& name, const std::string& token);
-    void AddGrowIdBot(const std::string& name, const std::string& username, const std::string& password);
+    size_t AddBot(const std::string& name, const std::string& token);
+    size_t AddGrowIdBot(const std::string& name, const std::string& username, const std::string& password);
     void StartBot(size_t index);
     void StopBot(size_t index);
     void RemoveBot(size_t index);
@@ -440,15 +447,24 @@ public:
     void SetBotConfig(size_t index, const std::string& name, const std::string& loginMode,
                       const std::string& token, const std::string& username, const std::string& password,
                       const std::string& targetWorld);
+    void SetBotExtras(size_t index, const std::string& proxy, const std::string& otpSecret);
+    void SetBotProxy(size_t index, const std::string& proxy);
+    void SetProxyPool(const std::string& encoded);
     void SetBotAutomation(size_t index, const BotAutomationConfig& config);
     void SetBotLuaScript(size_t index, const std::string& script);
     void SyncDisplayNames();
     void MoveBot(size_t index, int dx, int dy);
     void InteractBot(size_t index);
     bool RunBotLua(size_t index, const std::string& script);
+    bool RunGlobalLua(const std::string& script);
     void StopBotLua(size_t index);
 
     std::vector<BotAccount>& GetBots() { return bots_; }
+    std::recursive_mutex& BotsMutex() { return botsMu_; }
+    std::shared_ptr<BotRuntime> GetGlobalLuaRuntime() {
+        std::lock_guard<std::recursive_mutex> lock(botsMu_);
+        return globalLuaRuntime_;
+    }
 
     bool IsListenerRunning() const { return listenerRunning_.load(); }
     void StartClipboardListener();
@@ -467,10 +483,23 @@ private:
         std::shared_ptr<std::atomic<bool>> done;
     };
 
+    struct ProxyPoolEntry {
+        std::string raw;
+        int maxBots = 5;
+    };
+
+    std::string PickProxyLocked() const;
+
     void RetireThread(std::shared_ptr<std::thread> thread, std::shared_ptr<std::atomic<bool>> done);
     void EnsureReaper();
     std::vector<BotAccount> bots_;
+    std::vector<ProxyPoolEntry> proxyPool_;
+    std::recursive_mutex botsMu_;
     std::uint64_t nextId_ = 1;
+    std::shared_ptr<BotRuntime> globalLuaRuntime_;
+    std::shared_ptr<std::thread> globalLuaThread_;
+    std::shared_ptr<std::atomic<bool>> globalLuaDone_;
+    std::shared_ptr<std::atomic<bool>> globalLuaCancel_;
     std::mutex retireMu_;
     std::vector<RetiredThread> retiring_;
     std::thread reaper_;

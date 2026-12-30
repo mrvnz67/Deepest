@@ -42,9 +42,9 @@ public class ItemsDbScreen implements TabScreen {
 
         LinearLayout head = Ui.row(act);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.bold(act, "Items", Ui.MUTED, 11f);
+        TextView title = Ui.bold(act, "Items", Ui.TABLE_HEAD, 11f);
         head.addView(title, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        summary = Ui.text(act, "", 11f, Ui.MUTED, false);
+        summary = Ui.text(act, "", 11f, Ui.TABLE_TEXT2, false);
         summary.setTypeface(android.graphics.Typeface.MONOSPACE);
         head.addView(summary);
         root.addView(head, Ui.matchWidth());
@@ -138,10 +138,10 @@ public class ItemsDbScreen implements TabScreen {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
         r.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
-        TextView name = Ui.text(act, it.name, 12.5f, Ui.TEXT, false);
+        TextView name = Ui.text(act, it.name, 12.5f, Ui.TABLE_TEXT, false);
         Ui.singleLine(name);
         r.addView(name, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView id = Ui.text(act, String.valueOf(it.id), 11.5f, Ui.MUTED, false);
+        TextView id = Ui.text(act, String.valueOf(it.id), 11.5f, Ui.TABLE_TEXT2, false);
         id.setTypeface(android.graphics.Typeface.MONOSPACE);
         LinearLayout.LayoutParams ilp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ilp.leftMargin = Ui.dp(12);

@@ -1,4 +1,4 @@
-#include "bot_engine.hpp"
+﻿#include "bot_engine.hpp"
 
 #include "gt_login.hpp"
 #include "gt_protocol.hpp"
@@ -278,7 +278,8 @@ bool ResolveRedirect(const VariantList& vl, std::string& cachedToken, std::strin
 void SendJoinRequest(EnetClient& client, ENetPeer* peer, const std::string& world) {
     std::string worldName = Trim(world);
     std::string worldId = "0";
-    std::size_t bar = worldName.find('|');
+    std::size_t bar = worldName.find(':');
+    if (bar == std::string::npos) bar = worldName.find('|');
     if (bar != std::string::npos) {
         worldId = Trim(worldName.substr(bar + 1));
         worldName = Trim(worldName.substr(0, bar));
@@ -647,14 +648,14 @@ bool IsVendTileId(int fg)
 
 bool SkipTileString(const std::uint8_t* data, std::size_t len, std::size_t& o)
 {
-    if (o + 2 > len) return false;
+    if (o + 2 > len) return false; 
     std::uint16_t sl = 0;
     std::memcpy(&sl, data + o, 2);
     o += 2;
     if (o + sl > len) return false;
     o += sl;
     return true;
-}
+} 
 
 bool SkipTileExtra(const std::uint8_t* data, std::size_t len, std::size_t& o, std::uint16_t fg, std::uint16_t version)
 {
@@ -1051,7 +1052,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
     std::string cachedUuid;
     std::string worldName;
     {
-        std::size_t bar = initialWorld.find('|');
+        std::size_t bar = initialWorld.find(':');
+        if (bar == std::string::npos) bar = initialWorld.find('|');
         if (bar != std::string::npos) {
             std::string w = NormalizeWorldName(initialWorld.substr(0, bar));
             std::string id = Trim(initialWorld.substr(bar + 1));
@@ -1060,7 +1062,14 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             worldName = NormalizeWorldName(initialWorld);
         }
     }
-    if (worldName.empty()) worldName = "EXIT";
+    auto isExitWorldName = [](const std::string& value) -> bool {
+        std::string t = Trim(value);
+        if (t.empty()) return true;
+        std::size_t bar = t.find(':');
+        if (bar == std::string::npos) bar = t.find('|');
+        if (bar != std::string::npos) t = t.substr(0, bar);
+        return NormalizeWorldName(t) == "EXIT";
+    };
     const auto chainStart = Clock::now();
 
     struct BfIdState {
@@ -1083,6 +1092,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
     BfIdState bf;
     bool bfActive = false;
     bool invSynced = false;
+    auto setModuleStatus = [&](const std::string& s) {
+        std::lock_guard<std::mutex> lk(runtime.mu);
+        runtime.moduleStatus = s;
+    };
     auto bfSetRuntime = [&](const std::string& status, int attempts, int found, const std::string& lastFound) {
         std::lock_guard<std::mutex> lk(runtime.mu);
         runtime.bfStatus = status;
@@ -1146,6 +1159,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t farmNext[25] = {};
         std::uint64_t farmLastActionMs = 0;
         std::uint64_t farmPauseUntilMs = 0;
+        bool pnbPrevOn = false;
+        int pnbTripState = 0;
+        std::uint64_t pnbTripNext = 0;
+        std::uint64_t pnbTripStarted = 0;
+        std::string pnbReturnWorld;
         int farmActionStreak = 0;
         std::uint64_t lastCollectMs = 0;
         std::uint64_t lastCollectDiagMs = 0;
@@ -1198,6 +1216,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::string extCfgFarm;
         std::string extCfgStorage;
         int extCfgSeed = -1;
+        std::vector<std::string> extWorldTargets;
+        std::vector<int> extWorldSeeds;
+        std::size_t extWorldIdx = 0;
+        std::string extWorldsRaw;
+        bool extDone = false;
         enum class GeigerPhase { Decide, MoveProbe, SettleProbe, MeasureProbe };
         GeigerPhase gPhase = GeigerPhase::Decide;
         bool gPrevOn = false;
@@ -1220,6 +1243,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::string gLastWorld;
         std::string gHuntRaw, gDepotRaw, gPickupRaw, gDropIdsRaw;
         std::vector<std::string> gHuntWorlds, gDepotWorlds, gPickupWorlds;
+        std::size_t gHuntOffset = 0;
         std::unordered_set<int> gPrizeIds;
         bool gPrizeBuilt = false;
         std::uint64_t gLogNextAt = 0;
@@ -1267,8 +1291,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t hPunchStartAt = 0;
         std::string hLastWorld;
         std::string hNpcSig;
+        std::size_t hWorldIdx = 0;
+        std::uint64_t hNoNpcSince = 0;
         std::unordered_map<int, std::uint64_t> hDone;
         bool hStoring = false;
+        bool hTakingJar = false;
+        std::uint64_t hJarSince = 0;
         bool hWarpSent = false;
         std::string hWarpTargetNorm;
         std::uint64_t hWarpSince = 0;
@@ -1290,6 +1318,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         std::uint64_t mvNextMs = 0;
         std::deque<std::pair<int, int>> mvRoute;
         std::uint64_t dropBlockedAt = 0;
+        int extFuelMask = 0;
+        std::uint64_t extFuelAt = 0;
         enum class MvPhase { Init, Warp, Sync, Collect, Drop, Done };
         MvPhase mvPhase = MvPhase::Init;
         MvPhase mvAfterSync = MvPhase::Collect;
@@ -1306,6 +1336,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
         int mvWarpTries = 0;
         bool mvDropSent = false;
         bool mvVendUnavailable = false;
+        bool mvRestockSent = false;
+        std::uint64_t mvRestockSentAt = 0;
+        int mvRestockLastX = -1;
+        int mvRestockLastY = -1;
+        std::vector<std::pair<int, int>> mvRestockTried;
+        std::uint64_t mvRestockRetryAt = 0;
         int mvGoalX = -1;
         int mvGoalY = -1;
         std::unordered_map<std::uint32_t, std::uint64_t> mvSkipDrop;
@@ -1858,13 +1894,16 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             std::string t = Trim(value);
             world.clear(); id.clear();
             if (t.empty()) return;
-            std::size_t bar = t.find('|');
+            std::size_t bar = t.find(':');
+            if (bar == std::string::npos) bar = t.find('|');
             if (bar == std::string::npos) { world = t; return; }
             world = Trim(t.substr(0, bar));
             id = Trim(t.substr(bar + 1));
         };
         auto rotMainName = [](const std::string& value) -> std::string {
-            std::size_t bar = value.find('|');
+            std::size_t bar = value.find(':');
+            const std::size_t pipe = value.find('|');
+            if (bar == std::string::npos || (pipe != std::string::npos && pipe < bar)) bar = pipe;
             return NormalizeWorldName(bar == std::string::npos ? value : value.substr(0, bar));
         };
         auto rotRequestWarpTo = [&](const std::string& target, const char* tag) -> bool {
@@ -1973,6 +2012,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         extCfgFarm.clear();
                         extCfgStorage.clear();
                         rotResetCycle();
+                        setModuleStatus("");
                         runtime.Log(std::string("Ext: paused for ") + who);
                     }
                 }
@@ -1995,7 +2035,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     extCfgSeed = -1;
                     extCfgFarm.clear();
                     extCfgStorage.clear();
+                    extFuelMask = 0;
+                    extFuelAt = 0;
                     rotResetCycle();
+                    setModuleStatus("");
                     runtime.Log("Ext: disabled");
                 }
                 return;
@@ -2026,6 +2069,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     extCfgFarm.clear();
                     extCfgStorage.clear();
                     rotResetCycle();
+                    extDone = false;
+                    extWorldIdx = 0;
+                    extWorldsRaw.clear();
+                    setModuleStatus(reqExt == ExtMode::Plant ? "Planting" : "Harvesting");
                     runtime.Log(std::string(extMode == ExtMode::Plant ? "Plant" : "Harvest") + ": enabled");
                 }
             } else {
@@ -2042,7 +2089,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     extCfgSeed = -1;
                     extCfgFarm.clear();
                     extCfgStorage.clear();
+                    extFuelMask = 0;
+                    extFuelAt = 0;
                     rotResetCycle();
+                    setModuleStatus("");
                     runtime.Log("Ext: disabled");
                 }
                 if (!rotEnabledPrev) {
@@ -2248,15 +2298,61 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             if (extMode != ExtMode::None) {
                 const bool isPlant = extMode == ExtMode::Plant;
                 const char* tag = isPlant ? "Plant" : "Harvest";
-                const int extSeed = isPlant ? std::clamp(cfg.plantSeedId, 1, 50000)
-                                            : std::clamp(cfg.harvestTreeId, 1, 50000);
-                const int extBlock = std::max(1, extSeed - 1);
+                int extSeed = isPlant ? std::clamp(cfg.plantSeedId, 1, 50000)
+                                      : std::clamp(cfg.harvestTreeId, 1, 50000);
+                int extBlock = std::max(1, extSeed - 1);
                 const std::uint64_t extPlantDelay = rotDelay(cfg.plantDelayMs);
                 const std::uint64_t extHarvestDelay = rotDelay(cfg.harvestDelayMs);
                 const std::uint64_t extStorageDelay = rotDelay(cfg.plantStorageDelayMs);
-                const std::string farmTarget = isPlant ? cfg.plantWorld : cfg.harvestWorld;
+                std::string farmTarget = isPlant ? cfg.plantWorld : cfg.harvestWorld;
+                const std::string worldsRaw = isPlant ? cfg.plantWorlds : cfg.harvestWorlds;
+                if (worldsRaw != extWorldsRaw) {
+                    extWorldsRaw = worldsRaw;
+                    extWorldTargets.clear();
+                    extWorldSeeds.clear();
+                    std::string item;
+                    std::string all = worldsRaw;
+                    all += ";";
+                    for (char ch : all) {
+                        if (ch == ';') {
+                            if (!Trim(item).empty()) {
+                                std::string w, d, s;
+                                std::size_t p1 = item.find('|');
+                                w = Trim(p1 == std::string::npos ? item : item.substr(0, p1));
+                                if (p1 != std::string::npos) {
+                                    std::size_t p2 = item.find('|', p1 + 1);
+                                    d = Trim(p2 == std::string::npos ? item.substr(p1 + 1)
+                                                                     : item.substr(p1 + 1, p2 - p1 - 1));
+                                    s = p2 == std::string::npos ? std::string() : Trim(item.substr(p2 + 1));
+                                }
+                                if (!w.empty()) {
+                                    extWorldTargets.push_back(d.empty() ? w : w + "|" + d);
+                                    int sd = 0;
+                                    try { sd = s.empty() ? 0 : std::stoi(s); } catch (...) { sd = 0; }
+                                    if (sd <= 0) sd = isPlant ? cfg.plantSeedId : cfg.harvestTreeId;
+                                    extWorldSeeds.push_back(std::clamp(sd, 1, 50000));
+                                }
+                            }
+                            item.clear();
+                        } else {
+                            item += ch;
+                        }
+                    }
+                    if (extWorldTargets.empty() && !Trim(farmTarget).empty()) {
+                        extWorldTargets.push_back(farmTarget);
+                        extWorldSeeds.push_back(isPlant ? std::clamp(cfg.plantSeedId, 1, 50000)
+                                                        : std::clamp(cfg.harvestTreeId, 1, 50000));
+                    }
+                    if (extWorldIdx >= extWorldTargets.size()) extWorldIdx = 0;
+                    if (!extWorldTargets.empty()) {
+                        farmTarget = extWorldTargets[extWorldIdx];
+                        extSeed = extWorldSeeds[extWorldIdx];
+                        extBlock = std::max(1, extSeed - 1);
+                    }
+                }
+
                 const std::string storageTarget = isPlant ? cfg.plantStorageWorld
-                                                         : (cfg.harvestOnly ? std::string() : cfg.harvestStorageWorld);
+                                                         : cfg.harvestStorageWorld;
                 auto extLog = [&](const std::string& msg) { runtime.Log(std::string(tag) + ": " + msg); };
                 auto extTargetNorm = [&](const std::string& target) -> std::string {
                     std::string world, id;
@@ -2290,6 +2386,16 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     extNextAt = 0;
                     extLastLog = now;
                     rotTargetX = rotTargetY = rotStandX = rotStandY = -1;
+                    if (ns == ExtState::Sync || ns == ExtState::Work) {
+                        setModuleStatus((isPlant ? std::string("Planting ") : std::string("Harvesting ")) +
+                                        farmTarget);
+                    } else if (ns == ExtState::Storage) {
+                        setModuleStatus(isPlant ? "Planting - Storage" : "Harvesting - Storage");
+                    } else if (ns == ExtState::Drop) {
+                        setModuleStatus("Harvesting - Storage");
+                    } else if (ns == ExtState::Wait && extDone) {
+                        setModuleStatus("Done");
+                    }
                 };
                 auto extBeginWarp = [&](const std::string& target, ExtState after,
                                         const std::string& why) {
@@ -2314,6 +2420,25 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     rotPendingSince = 0;
                     rotWarpTries = 0;
                     extEnter(ExtState::Warp, why);
+                };
+                auto extNextWorld = [&]() -> bool {
+                    if (extWorldTargets.empty()) return false;
+                    if (extWorldIdx + 1 >= extWorldTargets.size()) {
+                        extDone = true;
+                        setModuleStatus("Done");
+                        return false;
+                    }
+                    ++extWorldIdx;
+                    farmTarget = extWorldTargets[extWorldIdx];
+                    extSeed = extWorldSeeds[extWorldIdx];
+                    extBlock = std::max(1, extSeed - 1);
+                    extDone = false;
+                    extBeginWarp(farmTarget, ExtState::Work,
+                                 "next world " + std::to_string(extWorldIdx + 1) + "/" +
+                                     std::to_string(extWorldTargets.size()));
+                    setModuleStatus((isPlant ? std::string("Planting ") : std::string("Harvesting ")) +
+                                    farmTarget);
+                    return true;
                 };
                 auto extPickPlant = [&](int& tx, int& ty) -> bool {
                     tx = -1;
@@ -2608,9 +2733,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         if (isPlant) {
                             int tx = -1, ty = -1;
                             if (!extPickPlant(tx, ty)) {
+                                if (extNextWorld()) return;
                                 if (now - extLastLog >= 3000) {
                                     extLastLog = now;
-                                    extLog("no plantable tile left, waiting");
+                                    extLog(extDone ? "all worlds done" : "no plantable tile left, waiting");
                                 }
                                 extNextAt = now + 1000;
                                 return;
@@ -2641,8 +2767,37 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             extGoAct(tx, ty, RotAction::PlantSeed, extSeed, true, "plant");
                             return;
                         }
+                        if (cfg.harvestUseFuel && now >= extFuelAt) {
+                            int fuel = 0;
+                            if ((extFuelMask & 1) == 0 && invCount(1746) > 0) {
+                                fuel = 1746;
+                                extFuelMask |= 1;
+                            } else if ((extFuelMask & 2) == 0 && invCount(1966) > 0) {
+                                fuel = 1966;
+                                extFuelMask |= 2;
+                            }
+                            if (fuel != 0) {
+                                GameUpdatePacket wp{};
+                                wp.packetType = static_cast<std::uint8_t>(GamePacketType::ItemActivateRequest);
+                                wp.value = static_cast<std::uint32_t>(fuel);
+                                sendGame(wp);
+                                extFuelAt = now + 700;
+                                extLog("wear fuel item=" + std::to_string(fuel));
+                                return;
+                            }
+                        }
                         int blocks = invCount(extBlock);
-                        if (!cfg.harvestOnly && blocks >= 200) {
+                        if (cfg.harvestTrash && blocks >= 200) {
+                            char body[200];
+                            std::snprintf(body, sizeof(body),
+                                          "action|dialog_return\ndialog_name|trash_item\nitemID|%d|\ncount|200\n",
+                                          extBlock);
+                            runtime.QueueText(2, body);
+                            extLog("trash block=" + std::to_string(extBlock) + " count=200");
+                            extNextAt = now + 1000;
+                            return;
+                        }
+                        if (blocks >= 200) {
                             if (Trim(storageTarget).empty()) {
                                 if (now - extLastLog >= 3000) {
                                     extLastLog = now;
@@ -2662,10 +2817,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         int tx = -1, ty = -1;
                         bool anyReady = false;
                         if (!extPickReady(tx, ty, anyReady)) {
+                            if (!anyReady && extNextWorld()) return;
                             if (now - extLastLog >= 3000) {
                                 extLastLog = now;
                                 extLog(anyReady ? "waiting skipped ready tree cooldown"
-                                                : "no ready tree, waiting");
+                                                : (extDone ? "all worlds done" : "no ready tree, waiting"));
                             }
                             extNextAt = now + 1000;
                             return;
@@ -3524,6 +3680,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     gWorn = false;
                     gWearPending = false;
                     gRejoinWaitUntil = 0;
+                    setModuleStatus("");
                 }
                 return;
             }
@@ -3555,6 +3712,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 gRejoinWaitUntil = 0;
                 gLastSignalTs = 0;
                 gLastWorld.clear();
+                gHuntOffset = 0;
+                setModuleStatus("Hunting");
                 gLog("automation enabled");
             }
             if (cfg.geigerHuntWorlds != gHuntRaw) {
@@ -3700,7 +3859,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     gSearch.signalRefreshAttempts = 0;
                     return;
                 }
-                const std::string target = gHuntWorlds[0];
+                const std::string target = gPickWorld(gHuntWorlds, gHuntOffset);
                 rotPendingWorld.clear();
                 rotPendingId.clear();
                 rotPendingSince = 0;
@@ -3771,8 +3930,23 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                 }
                 gLog("prize found" + (gained.empty() ? std::string() : (" loot: " + gained)));
+                if (!Trim(cfg.geigerWebhook).empty()) {
+                    std::string msg = "Geiger prize found" + (gained.empty() ? std::string() : (" | " + gained));
+                    std::string esc;
+                    for (char c : msg) {
+                        if (c == '"' || c == '\\') { esc += '\\'; esc += c; }
+                        else esc += c;
+                    }
+                    int st = 0;
+                    std::string resp;
+                    DiHttpRequest(Trim(cfg.geigerWebhook).c_str(), "POST",
+                                  ("{\"content\":\"" + esc + "\"}").c_str(), &st, &resp);
+                    runtime.Log("Geiger: webhook status=" + std::to_string(st));
+                }
                 if (gSigValid) gLastSignalTs = std::max(gLastSignalTs, gSigTs);
                 gRechargeUntil = now + static_cast<std::uint64_t>(rechargeMin > 0 ? rechargeMin : 30) * 60000ULL;
+                if (!gHuntWorlds.empty()) gHuntOffset = (gHuntOffset + 1) % gHuntWorlds.size();
+                setModuleStatus("Depositing");
                 gPendingDeposit = true;
                 gWorn = false;
                 gWearPending = false;
@@ -3989,11 +4163,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         }
                         if (gDropTick(now)) return;
                         gPendingDeposit = false;
+                        setModuleStatus("Hunting");
                         gLog("prize deposit done");
                     }
                 }
                 if (!gPendingDeposit && !gHuntWorlds.empty()) {
-                    const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                    const std::string hunt = gPickWorld(gHuntWorlds, gHuntOffset);
                     if (gTravel(hunt, "hunt-recharge")) return;
                 }
                 return;
@@ -4008,7 +4183,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 gMoveClear();
                 if (dead > 0) {
                     if (!gHuntWorlds.empty()) {
-                        const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                        const std::string hunt = gPickWorld(gHuntWorlds, gHuntOffset);
                         if (gTravel(hunt, "wait-charge")) return;
                     }
                     if (now >= gLogNextAt) {
@@ -4137,7 +4312,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             }
 
             if (!gHuntWorlds.empty()) {
-                const std::string hunt = gPickWorld(gHuntWorlds, 0);
+                const std::string hunt = gPickWorld(gHuntWorlds, gHuntOffset);
                 if (gTravel(hunt, "hunt")) return;
             }
             if (!inWorld || worldW <= 0 || worldH <= 0) return;
@@ -4270,6 +4445,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     hMapPending = false;
                     hLastWorld.clear();
                     hStoring = false;
+                    hTakingJar = false;
                     hWarpSent = false;
                     hWarpRetryAt = 0;
                     hDropQueue.clear();
@@ -4481,6 +4657,64 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 return true;
             };
 
+            if (!hStoring && !Trim(cfg.ghostJarWorld).empty() && invCount(trapId) <= 0) {
+                if (!hTakingJar) {
+                    hTakingJar = true;
+                    hJarSince = now;
+                    hPhase = GhostPhase::Idle;
+                    hNpcId = 0;
+                    hRewardBefore = 0;
+                    hLog("no ghost jar, going ghost jar world");
+                }
+                const std::string jarTarget = hWorldTarget(cfg.ghostJarWorld);
+                if (jarTarget.empty()) {
+                    hLog("ghost jar world invalid");
+                    hTakingJar = false;
+                    return;
+                }
+                if (hTravel(jarTarget, "jar")) return;
+                if (!inWorld || worldW <= 0 || worldH <= 0) return;
+                if (invCount(trapId) > 0) {
+                    hTakingJar = false;
+                    hLog("ghost jar acquired=" + std::to_string(invCount(trapId)));
+                    return;
+                }
+                const BotDrop* jarDrop = nullptr;
+                float jarBest = 1e30f;
+                for (const auto& d : drops) {
+                    if (!d.hasPos || d.itemId != trapId) continue;
+                    if (pendingCollected.count(d.netId)) continue;
+                    float ddx = std::fabs(posPx - d.px);
+                    float ddy = std::fabs(posPy - d.py);
+                    float dist = std::max(ddx, ddy) / 32.0f;
+                    if (dist < jarBest) { jarBest = dist; jarDrop = &d; }
+                }
+                if (jarDrop && jarBest > 5.0f) {
+                    int jtX = static_cast<int>(jarDrop->px / 32.0f);
+                    int jtY = static_cast<int>(jarDrop->py / 32.0f);
+                    int jsX = -1, jsY = -1;
+                    if (rotFindDestination(jtX, jtY, jsX, jsY) &&
+                        !(localTileX == jsX && localTileY == jsY)) {
+                        if (!hMoveActive) {
+                            int jr = hMoveStart(jsX, jsY);
+                            if (jr == 1) { hMovePoll(); return; }
+                            if (jr == 0) return;
+                        } else {
+                            hMovePoll();
+                            return;
+                        }
+                    }
+                }
+                rotationAutoCollect(cfg, cantTake, now, true, trapId);
+                if (now - hJarSince > 20000 && now - hJarSince < 20300) {
+                    hLog("waiting ghost jar drops in " + worldName);
+                }
+                return;
+            }
+            if (!hStoring && hTakingJar && invCount(trapId) > 0) {
+                hTakingJar = false;
+                hLog("ghost jar acquired=" + std::to_string(invCount(trapId)));
+            }
             if (!hStoring && invCount(rewardId) > kGhostRewardLimit) {
                 const std::string storage = hWorldTarget(cfg.ghostStorageWorld);
                 if (storage.empty()) {
@@ -4525,7 +4759,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 return;
             }
             {
-                const std::string ghostTarget = hWorldTarget(cfg.ghostWorld);
+                auto ghostWorlds = GeigerParseWorlds(cfg.ghostWorld);
+                if (hWorldIdx >= ghostWorlds.size()) hWorldIdx = 0;
+                const std::string ghostTarget = ghostWorlds.empty() ? std::string()
+                                                                    : ghostWorlds[hWorldIdx];
                 if (!ghostTarget.empty() && hTravel(ghostTarget, "ghost")) return;
             }
             std::vector<BotNpcInfo> npcs;
@@ -4689,7 +4926,21 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
             }
 
             const BotNpcInfo* npc = hFind();
-            if (!npc) return;
+            if (!npc) {
+                if (hNoNpcSince == 0) hNoNpcSince = now;
+                auto ghostWorlds = GeigerParseWorlds(cfg.ghostWorld);
+                if (ghostWorlds.size() > 1 && now - hNoNpcSince > 6000) {
+                    hWorldIdx = (hWorldIdx + 1) % ghostWorlds.size();
+                    hNoNpcSince = 0;
+                    hDone.clear();
+                    hNpcSig = "<reset>";
+                    hNpcId = 0;
+                    hPhase = GhostPhase::Idle;
+                    hLog("no npc, next ghost world " + ghostWorlds[hWorldIdx]);
+                }
+                return;
+            }
+            hNoNpcSince = now;
             const int tx = npc->targetX / 32;
             const int ty = npc->targetY / 32;
             if (tx < 0 || ty < 0 || tx >= worldW || ty >= worldH) return;
@@ -5307,7 +5558,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                         runtime.SetStatus("Not in world");
                                         runtime.Log("Left world (world select menu)");
                                     } else if (leg > 0 && peer &&
-                                               !runtime.warpPending.load() && !runtime.manualWarp.load()) {
+                                               !runtime.warpPending.load() && !runtime.manualWarp.load() &&
+                                               !isExitWorldName(worldName)) {
                                         auto now = Clock::now();
                                         if (!joinRequested ||
                                             now - lastJoin > std::chrono::milliseconds(1500)) {
@@ -5324,6 +5576,10 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                     if (runtime.manualWarp.load()) {
                                         runtime.SetStatus("World join failed");
                                         runtime.Log("Failed to enter world " + worldName + " (manual warp, no retry)");
+                                        joinRequested = false;
+                                    } else if (isExitWorldName(worldName)) {
+                                        runtime.SetStatus("Not in world");
+                                        runtime.Log("Failed to enter world (no target; no retry)");
                                         joinRequested = false;
                                     } else {
                                         runtime.SetStatus("World join failed, retrying...");
@@ -5711,7 +5967,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 std::string rotNorm;
                 if (rotOn && !Trim(rotWorld).empty()) {
                     std::string raw = Trim(rotWorld);
-                    std::size_t bar = raw.find('|');
+                    std::size_t bar = raw.find(':');
+                    if (bar == std::string::npos) bar = raw.find('|');
                     if (bar == std::string::npos) {
                         rotNorm = NormalizeWorldName(raw);
                     } else {
@@ -5722,7 +5979,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                 }
                 auto mainOf = [](const std::string& w) -> std::string {
                     std::string t = Trim(w);
-                    std::size_t bar = t.find('|');
+                    std::size_t bar = t.find(':');
+                    if (bar == std::string::npos) bar = t.find('|');
                     if (bar != std::string::npos) t = t.substr(0, bar);
                     return NormalizeWorldName(t);
                 };
@@ -5742,7 +6000,8 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                 }
                 if (haveWanted) {
-                    std::size_t bar = wanted.find('|');
+                    std::size_t bar = wanted.find(':');
+                    if (bar == std::string::npos) bar = wanted.find('|');
                     if (bar != std::string::npos) {
                         std::string world = NormalizeWorldName(wanted.substr(0, bar));
                         std::string id = Trim(wanted.substr(bar + 1));
@@ -5767,11 +6026,15 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                 }
                 if (joinRequested && !inWorld && !manualWanted) {
-                    auto nowJ = Clock::now();
-                    if (nowJ - lastJoin > std::chrono::milliseconds(2500)) {
-                        lastJoin = nowJ;
-                        SendJoinRequest(client, peer, worldName);
-                        runtime.Log("Join retry: " + worldName);
+                    if (isExitWorldName(worldName)) {
+                        joinRequested = false;
+                    } else {
+                        auto nowJ = Clock::now();
+                        if (nowJ - lastJoin > std::chrono::milliseconds(2500)) {
+                            lastJoin = nowJ;
+                            SendJoinRequest(client, peer, worldName);
+                            runtime.Log("Join retry: " + worldName);
+                        }
                     }
                 }
             }
@@ -5857,6 +6120,19 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     cfgCopy = runtime.automation;
                     cantTake = runtime.cantTakeItems;
                 }
+                if (cfgCopy.antiTakeItems && !cfgCopy.antiTakeItemIds.empty()) {
+                    int val = 0;
+                    bool has = false;
+                    for (std::size_t i = 0; i <= cfgCopy.antiTakeItemIds.size(); ++i) {
+                        char c = i < cfgCopy.antiTakeItemIds.size() ? cfgCopy.antiTakeItemIds[i] : ',';
+                        if (c >= '0' && c <= '9') { val = val * 10 + (c - '0'); has = true; }
+                        else {
+                            if (has && val > 0) cantTake.push_back(val);
+                            val = 0;
+                            has = false;
+                        }
+                    }
+                }
                 std::uint64_t nowTick = nowMs();
                 if (!pendingPlaces.empty()) {
                     pendingPlaces.erase(std::remove_if(pendingPlaces.begin(), pendingPlaces.end(),
@@ -5904,6 +6180,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             mvGuardSteps = 0;
                             mvWarpTries = 0;
                             mvVendUnavailable = false;
+                            mvRestockSent = false;
+                            mvRestockSentAt = 0;
+                            mvRestockLastX = -1;
+                            mvRestockLastY = -1;
+                            mvRestockTried.clear();
+                            mvRestockRetryAt = 0;
                             mvSkipDrop.clear();
                             mvCollectNetId = 0;
                             mvCollectSince = 0;
@@ -5963,6 +6245,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         mvGuardSteps = 0;
                         mvNoDropSince = 0;
                         mvVendUnavailable = false;
+                        mvRestockSent = false;
+                        mvRestockSentAt = 0;
+                        mvRestockLastX = -1;
+                        mvRestockLastY = -1;
+                        mvRestockTried.clear();
+                        mvRestockRetryAt = 0;
                         mvCollectNetId = 0;
                         mvCollectSince = 0;
                         mvPhaseAt = now;
@@ -5984,6 +6272,12 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                         mvWarpTries = 0;
                         mvNoDropSince = 0;
                         mvVendUnavailable = false;
+                        mvRestockSent = false;
+                        mvRestockSentAt = 0;
+                        mvRestockLastX = -1;
+                        mvRestockLastY = -1;
+                        mvRestockTried.clear();
+                        mvRestockRetryAt = 0;
                         mvSkipDrop.clear();
                         mvCollectNetId = 0;
                         mvCollectSince = 0;
@@ -6116,7 +6410,7 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                                 mvNextAt = now + 200;
                                 return;
                             }
-                            int cap = itemStackCap(itemId);
+                            int cap = cfg.moveRestock ? 200 : itemStackCap(itemId);
                             int have = invCount(itemId);
                             if (have >= cap) {
                                 mvBeginWarp(outWorldCfg, MvPhase::Drop,
@@ -6284,6 +6578,107 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                             if (have <= 0) {
                                 mvLog("drop done -> input");
                                 mvBeginWarp(inWorldCfg, MvPhase::Collect, "delivery complete");
+                                return;
+                            }
+                            if (cfg.moveRestock) {
+                                if (mvRestockSent) {
+                                    if (now - mvRestockSentAt < 2000) {
+                                        mvNextAt = now + 100;
+                                        return;
+                                    }
+                                    mvRestockSent = false;
+                                    if (invCount(itemId) <= 0) {
+                                        mvLog("restock done -> input");
+                                        mvBeginWarp(inWorldCfg, MvPhase::Collect, "restock complete");
+                                        return;
+                                    }
+                                    mvRestockTried.push_back({mvRestockLastX, mvRestockLastY});
+                                    mvLog("vending full at (" + std::to_string(mvRestockLastX) +
+                                          "," + std::to_string(mvRestockLastY) + ") left=" +
+                                          std::to_string(invCount(itemId)));
+                                    clearWalk();
+                                    mvNextAt = now + 250;
+                                    return;
+                                }
+                                if (now < mvNextMs) {
+                                    mvNextAt = mvNextMs;
+                                    return;
+                                }
+                                std::vector<std::pair<int, int>> vends;
+                                for (int y = 0; y < worldH; ++y) {
+                                    for (int x = 0; x < worldW; ++x) {
+                                        int fg = getLocalTileId(x, y);
+                                        if (fg != 2978 && fg != 9268) continue;
+                                        vends.push_back({x, y});
+                                    }
+                                }
+                                std::sort(vends.begin(), vends.end());
+                                int vx = -1, vy = -1;
+                                for (const auto& v : vends) {
+                                    bool tried = false;
+                                    for (const auto& t : mvRestockTried) {
+                                        if (t.first == v.first && t.second == v.second) {
+                                            tried = true;
+                                            break;
+                                        }
+                                    }
+                                    if (tried) continue;
+                                    vx = v.first;
+                                    vy = v.second;
+                                    break;
+                                }
+                                if (vx < 0) {
+                                    if (now >= mvRestockRetryAt) {
+                                        mvRestockTried.clear();
+                                        mvRestockRetryAt = now + 5000;
+                                        mvLog("all vending tried/full, retry shortly");
+                                    }
+                                    mvNextAt = now + 1000;
+                                    return;
+                                }
+                                if (localTileX == vx && localTileY == vy) {
+                                    clearWalk();
+                                    char body[220];
+                                    std::snprintf(body, sizeof(body),
+                                                  "action|dialog_return\ndialog_name|vending\n"
+                                                  "tilex|%d|\ntiley|%d|\nbuttonClicked|addstock\n",
+                                                  vx, vy);
+                                    runtime.QueueText(2, body);
+                                    mvRestockSent = true;
+                                    mvRestockSentAt = now;
+                                    mvRestockLastX = vx;
+                                    mvRestockLastY = vy;
+                                    mvLog("restock at (" + std::to_string(vx) + "," +
+                                          std::to_string(vy) + ") item=" + std::to_string(itemId));
+                                    mvNextAt = now + 200;
+                                    return;
+                                }
+                                if (mvGoalX != vx || mvGoalY != vy || mvRoute.empty()) {
+                                    std::vector<std::pair<int, int>> route;
+                                    if (!rotFindRoute(vx, vy, route) || route.empty()) {
+                                        mvRestockTried.push_back({vx, vy});
+                                        clearWalk();
+                                        mvNextAt = now + 100;
+                                        return;
+                                    }
+                                    mvRoute.assign(route.begin(), route.end());
+                                    mvGoalX = vx;
+                                    mvGoalY = vy;
+                                    mvSteps = 0;
+                                }
+                                if (mvRoute.empty() || ++mvSteps > 600) {
+                                    mvRestockTried.push_back({vx, vy});
+                                    clearWalk();
+                                    mvNextAt = now + 100;
+                                    return;
+                                }
+                                auto step = mvRoute.front();
+                                mvRoute.pop_front();
+                                rotSendStateStep(step.first, step.second, step.first < localTileX);
+                                int rdelay = std::clamp(cfg.moveStepDelayMs, 50, 1000) +
+                                             static_cast<int>(rand() % 31);
+                                mvNextMs = now + static_cast<std::uint64_t>(rdelay);
+                                mvNextAt = now + 10;
                                 return;
                             }
                             if (cfg.moveDropMode == 2 && !mvVendUnavailable) {
@@ -6709,9 +7104,97 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
                     }
                     return true;
                 };
+                if (!cfgCopy.autoFarm || cfgCopy.bfIdEnabled || cfgCopy.geigerEnabled || cfgCopy.ghostEnabled) {
+                    if (pnbPrevOn) {
+                        pnbPrevOn = false;
+                        setModuleStatus("");
+                    }
+                    pnbTripState = 0;
+                } else {
+                    pnbPrevOn = true;
+                    setModuleStatus(pnbTripState != 0 ? "Seeds -> Storage" : "Farming");
+                }
+                const int pnbSeedItem = cfgCopy.itemId + 1;
+                if (cfgCopy.autoFarm && !Trim(cfgCopy.pnbSeedStorage).empty() && cfgCopy.itemId > 0) {
+                    if (pnbTripState == 0 && invCount(pnbSeedItem) >= 200) {
+                        pnbTripState = 1;
+                        pnbReturnWorld = worldName;
+                        pnbTripNext = 0;
+                        pnbTripStarted = nowTick;
+                        runtime.Log("PNB: seeds >= 200 -> seed storage " + cfgCopy.pnbSeedStorage);
+                    }
+                    if (pnbTripState != 0) {
+                        std::string sw, sid;
+                        rotSplitWorld(pnbTripState == 3 ? pnbReturnWorld : cfgCopy.pnbSeedStorage, sw, sid);
+                        std::string norm = NormalizeWorldName(sw);
+                        if (pnbTripState == 1) {
+                            if (inWorld && !norm.empty() && rotMainName(worldName) == norm) {
+                                pnbTripState = 2;
+                                pnbTripNext = nowTick + 1200;
+                            } else if (nowTick >= pnbTripNext) {
+                                runtime.RequestWarp(cfgCopy.pnbSeedStorage);
+                                pnbTripNext = nowTick + 3000;
+                            }
+                            if (nowTick - pnbTripStarted > 60000) pnbTripState = 0;
+                        } else if (pnbTripState == 2) {
+                            if (nowTick >= pnbTripNext) {
+                                int cnt = invCount(pnbSeedItem);
+                                if (cnt <= 0) {
+                                    pnbTripState = 3;
+                                    pnbTripNext = 0;
+                                    runtime.Log("PNB: seed drop done -> back");
+                                } else {
+                                    bool busy = false;
+                                    {
+                                        std::lock_guard<std::mutex> lk(runtime.mu);
+                                        busy = runtime.pendingDialog != BotPendingDialog::None;
+                                        if (!busy) {
+                                            runtime.pendingDialog = BotPendingDialog::Drop;
+                                            runtime.pendingItemId = static_cast<std::uint32_t>(pnbSeedItem);
+                                            runtime.pendingCount = static_cast<std::uint32_t>(cnt);
+                                        }
+                                    }
+                                    if (!busy) {
+                                        char body[160];
+                                        std::snprintf(body, sizeof(body), "action|drop\n|itemID|%d\n", pnbSeedItem);
+                                        runtime.QueueText(2, body);
+                                    }
+                                    pnbTripNext = nowTick + 900;
+                                }
+                            }
+                        } else if (pnbTripState == 3) {
+                            if (inWorld && !norm.empty() && rotMainName(worldName) == norm) {
+                                pnbTripState = 0;
+                            } else if (nowTick >= pnbTripNext) {
+                                runtime.RequestWarp(pnbReturnWorld);
+                                pnbTripNext = nowTick + 3000;
+                            }
+                            if (nowTick - pnbTripStarted > 120000) pnbTripState = 0;
+                        }
+                    }
+                }
+                bool pnbAtPos = true;
+                if (cfgCopy.autoFarm && (cfgCopy.pnbPosX > 0 || cfgCopy.pnbPosY > 0) &&
+                    worldW > 0 && worldH > 0) {
+                    int px = std::clamp(cfgCopy.pnbPosX, 0, worldW - 1);
+                    int py = std::clamp(cfgCopy.pnbPosY, 0, worldH - 1);
+                    pnbAtPos = (localTileX == px && localTileY == py);
+                    if (!pnbAtPos && nowTick >= rotTpNextMs) {
+                        if (rotTpQueue.empty()) {
+                            rotStartWalk(px, py, false, nowTick);
+                            rotTpNextMs = nowTick + 120;
+                        }
+                        if (!rotTpQueue.empty()) {
+                            auto p = rotTpQueue.front();
+                            rotTpQueue.pop_front();
+                            rotSendStateStep(p.first, p.second, p.first < localTileX);
+                            rotTpNextMs = nowTick + 25;
+                        }
+                    }
+                }
                 if (!rotationActive && !moveTransferActive && cfgCopy.autoFarm && hasPos && worldW > 0 &&
                     worldH > 0 && !tiles.empty() && cfgCopy.itemId > 0 && anyBox &&
-                    (cfgCopy.put || cfgCopy.breakBlocks)) {
+                    (cfgCopy.put || cfgCopy.breakBlocks) && pnbAtPos && pnbTripState == 0) {
                     int best = -1;
                     std::uint64_t bestNext = UINT64_MAX;
                     int bx = 0, by = 0;
@@ -6841,12 +7324,14 @@ void RunBotSession(const BotConfig& config) {
     } else {
         input.mode = LoginMode::Google;
         input.token = config.token;
+        input.bypassLtokenCheck = config.bypassLogon;
     }
 
     auto normalizeTarget = [](const std::string& raw) -> std::string {
         std::string t = Trim(raw);
         if (t.empty()) return std::string();
-        std::size_t bar = t.find('|');
+        std::size_t bar = t.find(':');
+        if (bar == std::string::npos) bar = t.find('|');
         if (bar == std::string::npos) return NormalizeWorldName(t);
         std::string world = NormalizeWorldName(t.substr(0, bar));
         std::string id = Trim(t.substr(bar + 1));
@@ -6854,6 +7339,8 @@ void RunBotSession(const BotConfig& config) {
         return id.empty() ? world : (world + "|" + id);
     };
     HttpClient client;
+    // shortcut: per-bot proxy covers HTTP login only; ENet game socket ignores proxy until relay is implemented.
+    client.SetProxy(config.proxy);
     bool rejected = false;
     bool autoDisconnected = false;
     while (!runtime->stopRequested.load()) {
@@ -6873,11 +7360,20 @@ void RunBotSession(const BotConfig& config) {
             continue;
         }
 
+        if (mode.find("grow") != std::string::npos) {
+            if (!config.mac.empty()) login.identity.mac = config.mac;
+            if (!config.rid.empty()) {
+                login.identity.rid = config.rid;
+                login.identity.klv = DefaultKlv(login.identity.rid, login.identity.hash);
+            }
+            if (!config.platform.empty()) login.identity.platformId = config.platform;
+        }
         runtime->SetError("");
         runtime->SetStatus("Login OK - connecting");
         runtime->Log("Login OK -> " + login.server.server + ":" + login.server.port +
                      (login.provider ? " (provider token)" : (login.oauthFlow ? " (Google refresh)" : " (GrowID)")));
         std::string target = normalizeTarget(runtime->GetTargetWorld());
+        if (NormalizeWorldName(target) == "EXIT") target.clear();
         BotAutomationConfig acfg;
         {
             std::lock_guard<std::mutex> lk(runtime->mu);
@@ -6887,7 +7383,7 @@ void RunBotSession(const BotConfig& config) {
             target = normalizeTarget(acfg.rotationWorld);
         }
         if (target.empty()) target = normalizeTarget(config.targetWorld);
-        if (target.empty()) target = "EXIT";
+        if (NormalizeWorldName(target) == "EXIT") target.clear();
         RunConnectedChain(login, *runtime, target);
         if (runtime->stopRequested.load()) break;
         bool autoReconnect = true;
@@ -9040,8 +9536,6 @@ bool* BotLuaAutomationFlag(BotRuntime* rt, const char* name)
     if (!_stricmp(name, "Auto Collect")) return &rt->automation.autoCollect;
     if (!_stricmp(name, "Anti Take Gems")) return &rt->automation.antiTakeGems;
     if (!_stricmp(name, "Anti Ghost")) return &rt->automation.antiGhost;
-    if (!_stricmp(name, "Fast Dice")) return &rt->automation.fastDice;
-    if (!_stricmp(name, "Fishing")) return &rt->automation.fishing;
     if (!_stricmp(name, "Path Finder")) return &rt->automation.pathFinder;
     return nullptr;
 }
@@ -9495,9 +9989,364 @@ bool BotLuaHasPersistent(lua_State* L, BotRuntime* rt)
     return BotLuaRuntimeHasThreads(rt);
 }
 
+std::string BotLuaLowerCase(std::string s)
+{
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string BotLuaFieldString(lua_State* L, int obj, const char* key)
+{
+    lua_getfield(L, obj, key);
+    if (lua_isnil(L, -1)) { lua_pop(L, 1); return ""; }
+    size_t len = 0;
+    const char* s = luaL_tolstring(L, -1, &len);
+    std::string out = s ? std::string(s, len) : "";
+    lua_pop(L, 2);
+    return out;
+}
+
+std::string BotLuaOptString(lua_State* L, int arg)
+{
+    if (lua_isnoneornil(L, arg)) return "";
+    size_t len = 0;
+    const char* s = luaL_tolstring(L, arg, &len);
+    std::string out = s ? std::string(s, len) : "";
+    lua_pop(L, 1);
+    return out;
+}
+
+bool BotLuaReadBoolField(lua_State* L, int obj, const char* key, bool& out)
+{
+    lua_getfield(L, obj, key);
+    if (lua_isnil(L, -1)) { lua_pop(L, 1); return false; }
+    out = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return true;
+}
+
+std::string BotLuaPlatformString(lua_State* L, int arg)
+{
+    std::string v = BotLuaOptString(L, arg);
+    std::string low = BotLuaLowerCase(v);
+    if (low == "windows") return "0";
+    if (low == "android") return "2";
+    if (low == "macos") return "3";
+    if (low == "ios") return "4";
+    if (low == "ubiconnect") return "5";
+    if (low == "steam") return "6";
+    if (low == "apple") return "7";
+    return v;
+}
+
+std::string BotLuaMakeRecord(const std::string& localId, std::string mac, std::string rid,
+                             std::string wk, std::string hash, std::string ltoken,
+                             std::string platform)
+{
+    if (mac.empty()) mac = kDefaultMac;
+    if (rid.empty()) rid = kDefaultRid;
+    if (wk.empty()) wk = kDefaultWk;
+    if (hash.empty()) hash = kDefaultHash;
+    if (platform.empty()) platform = "0";
+    return BotLuaSanitizeField(localId.c_str()) + "|" + BotLuaSanitizeField(mac.c_str()) + "|" +
+           BotLuaSanitizeField(rid.c_str()) + "|" + BotLuaSanitizeField(wk.c_str()) + "|" +
+           BotLuaSanitizeField(hash.c_str()) + "|" + BotLuaSanitizeField(ltoken.c_str()) + "|" +
+           BotLuaSanitizeField(platform.c_str());
+}
+
+void BotLuaUpdateDevice(size_t index, int field, const std::string& value)
+{
+    if (value.empty()) return;
+    auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    auto& bots = mgr.GetBots();
+    if (index >= bots.size()) return;
+    auto& bot = bots[index];
+    if (bot.runtime) {
+        std::lock_guard<std::mutex> lk(bot.runtime->mu);
+        if (field == 0) bot.runtime->macAddr = value;
+        else if (field == 1) { bot.runtime->ridVal = value; bot.runtime->gidVal = value; }
+        else if (field == 2) bot.runtime->platformId = value;
+    }
+    if (bot.token.empty()) return;
+    std::string err;
+    auto parsed = ParseTokenInput(bot.token, err);
+    if (!parsed || !parsed->directLtoken) return;
+    std::string mac = parsed->mac, rid = parsed->rid, wk = parsed->wk;
+    std::string hash = parsed->hash, platform = parsed->platformId;
+    if (field == 0) mac = value;
+    else if (field == 1) rid = value;
+    else if (field == 2) platform = value;
+    bot.token = BotLuaMakeRecord(parsed->localId, mac, rid, wk, hash, parsed->token, platform);
+}
+
+void BotLuaPushBotObject(lua_State* L, size_t index);
+
+int BotLuaBotGetConsole(lua_State* L)
+{
+    lua_getfield(L, lua_upvalueindex(2), "console");
+    return 1;
+}
+
+int BotLuaBotSetMac(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    BotLuaUpdateDevice(index, 0, BotLuaOptString(L, 2));
+    return 0;
+}
+
+int BotLuaBotSetRid(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    BotLuaUpdateDevice(index, 1, BotLuaOptString(L, 2));
+    return 0;
+}
+
+int BotLuaBotSetPlatform(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    BotLuaUpdateDevice(index, 2, BotLuaPlatformString(L, 2));
+    return 0;
+}
+
+int BotLuaBotConnect(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    auto& mgr = MultiBotManager::Get();
+    bool autoReconnect = true, bypass = false;
+    bool hasAuto = BotLuaReadBoolField(L, lua_upvalueindex(2), "auto_reconnect", autoReconnect);
+    bool hasBypass = BotLuaReadBoolField(L, lua_upvalueindex(2), "bypass_logon", bypass);
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    auto& bots = mgr.GetBots();
+    if (index >= bots.size()) return 0;
+    auto& bot = bots[index];
+    if (hasAuto) bot.automation.autoReconnect = autoReconnect;
+    if (bot.runtime) {
+        std::lock_guard<std::mutex> lk(bot.runtime->mu);
+        if (hasAuto) bot.runtime->automation.autoReconnect = autoReconnect;
+        if (hasBypass) bot.runtime->bypassLogon = bypass;
+    }
+    mgr.StartBot(index);
+    return 0;
+}
+
+int BotLuaBotDisconnect(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    MultiBotManager::Get().StopBot(index);
+    return 0;
+}
+
+int BotLuaBotHasToken(lua_State* L)
+{
+    size_t index = (size_t)lua_tointeger(L, lua_upvalueindex(1));
+    auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    auto& bots = mgr.GetBots();
+    bool ok = index < bots.size() && !bots[index].token.empty();
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+void BotLuaPushBotObject(lua_State* L, size_t index)
+{
+    lua_createtable(L, 0, 16);
+    int tbl = lua_gettop(L);
+    lua_pushinteger(L, (lua_Integer)index);
+    lua_setfield(L, tbl, "__idx");
+    lua_newtable(L);
+    lua_setfield(L, tbl, "console");
+    auto addFn = [&](const char* name, lua_CFunction fn, bool withSelf) {
+        lua_pushinteger(L, (lua_Integer)index);
+        if (withSelf) lua_pushvalue(L, tbl);
+        lua_pushcclosure(L, fn, withSelf ? 2 : 1);
+        lua_setfield(L, tbl, name);
+    };
+    addFn("connect", BotLuaBotConnect, true);
+    addFn("disconnect", BotLuaBotDisconnect, false);
+    addFn("setMac", BotLuaBotSetMac, false);
+    addFn("setRid", BotLuaBotSetRid, false);
+    addFn("setPlatform", BotLuaBotSetPlatform, false);
+    addFn("getConsole", BotLuaBotGetConsole, true);
+    addFn("hasToken", BotLuaBotHasToken, false);
+}
+
+void BotLuaApplyAddedDevices(size_t index, const std::string& mac, const std::string& rid,
+                             const std::string& platform, const std::string& proxy,
+                             const std::string& otp)
+{
+    auto& mgr = MultiBotManager::Get();
+    if (!mac.empty()) BotLuaUpdateDevice(index, 0, mac);
+    if (!rid.empty()) BotLuaUpdateDevice(index, 1, rid);
+    if (!platform.empty()) BotLuaUpdateDevice(index, 2, platform);
+    if (!proxy.empty() || !otp.empty()) mgr.SetBotExtras(index, proxy, otp);
+}
+
+int BotLuaAddBot(lua_State* L)
+{
+    auto& mgr = MultiBotManager::Get();
+    int argc = lua_gettop(L);
+    if (argc < 1 || lua_isnoneornil(L, 1)) { lua_pushnil(L); return 1; }
+
+    if (lua_istable(L, 1)) {
+        int opts = 1;
+        std::string name = BotLuaFieldString(L, opts, "name");
+        std::string display = BotLuaFieldString(L, opts, "display");
+        std::string password = BotLuaFieldString(L, opts, "password");
+        std::string mail = BotLuaFieldString(L, opts, "mail");
+        if (mail.empty()) mail = BotLuaFieldString(L, opts, "email");
+        std::string secret = BotLuaFieldString(L, opts, "secret");
+        std::string tokenKey = BotLuaFieldString(L, opts, "token");
+        if (tokenKey.empty()) tokenKey = BotLuaFieldString(L, opts, "ltoken");
+        std::string mac = BotLuaFieldString(L, opts, "mac");
+        std::string rid = BotLuaFieldString(L, opts, "rid");
+        std::string wk = BotLuaFieldString(L, opts, "wk");
+        std::string hash = BotLuaFieldString(L, opts, "hash");
+        std::string platform;
+        lua_getfield(L, opts, "platform");
+        if (!lua_isnil(L, -1)) platform = BotLuaPlatformString(L, lua_gettop(L));
+        lua_pop(L, 1);
+        std::string proxy = BotLuaFieldString(L, opts, "proxy");
+        std::string otp = BotLuaFieldString(L, opts, "otp");
+        if (otp.empty()) otp = BotLuaFieldString(L, opts, "otp_secret");
+        if (otp.empty()) otp = BotLuaFieldString(L, opts, "otpsecret");
+        bool connect = false;
+        BotLuaReadBoolField(L, opts, "connect", connect);
+        bool tokenAccount = !tokenKey.empty() || password.empty();
+        size_t idx;
+        if (tokenAccount) {
+            std::string ltoken = tokenKey.empty() ? name : tokenKey;
+            if (ltoken.empty()) ltoken = BotLuaFieldString(L, opts, "secret");
+            std::string localId = display;
+            if (localId.empty()) localId = mail;
+            if (localId.empty()) localId = secret;
+            if (localId.empty() && name != ltoken) localId = name;
+            if (localId.empty()) localId = "Bot";
+            std::string record = BotLuaMakeRecord(localId, mac, rid, wk, hash, ltoken, platform);
+            idx = mgr.AddBot(localId, record);
+            BotLuaApplyAddedDevices(idx, "", "", "", proxy, otp);
+        } else {
+            std::string user = name.empty() ? mail : name;
+            if (user.empty()) user = secret;
+            std::string label = display.empty() ? user : display;
+            idx = mgr.AddGrowIdBot(label, user, password);
+            BotLuaApplyAddedDevices(idx, mac, rid, platform, proxy, otp);
+        }
+        if (connect) mgr.StartBot(idx);
+        BotLuaPushBotObject(L, idx);
+        return 1;
+    }
+
+    std::string a1 = BotLuaOptString(L, 1);
+    std::string a2 = BotLuaOptString(L, 2);
+    std::string a3 = BotLuaOptString(L, 3);
+    std::string a4 = BotLuaOptString(L, 4);
+    std::string a5 = BotLuaOptString(L, 5);
+    size_t idx;
+    if (argc == 3 && !a2.empty() && a2.find(':') != std::string::npos) {
+        idx = mgr.AddGrowIdBot(a1, a1, "");
+        BotLuaApplyAddedDevices(idx, a2, a3, "", "", "");
+    } else if (argc >= 2 && !a2.empty()) {
+        idx = mgr.AddGrowIdBot(a1, a1, a2);
+        std::string platform;
+        if (!a5.empty()) platform = BotLuaPlatformString(L, 5);
+        BotLuaApplyAddedDevices(idx, a3, a4, platform, "", "");
+    } else {
+        idx = mgr.AddGrowIdBot(a1, a1, "");
+        std::string platform;
+        if (argc >= 5) platform = BotLuaPlatformString(L, 5);
+        BotLuaApplyAddedDevices(idx, a3, a4, platform, "", "");
+    }
+    BotLuaPushBotObject(L, idx);
+    return 1;
+}
+
+int BotLuaAddTokenBot(lua_State* L)
+{
+    std::string token = BotLuaOptString(L, 1);
+    if (token.empty()) { lua_pushnil(L); return 1; }
+    std::string proxy = BotLuaOptString(L, 2);
+    auto& mgr = MultiBotManager::Get();
+    size_t n = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+        n = mgr.GetBots().size();
+    }
+    std::string record = BotLuaMakeRecord("Bot_" + std::to_string(n + 1), "", "", "", "", token, "0");
+    size_t idx = mgr.AddBot("", record);
+    if (!proxy.empty()) mgr.SetBotExtras(idx, proxy, "");
+    BotLuaPushBotObject(L, idx);
+    return 1;
+}
+
+int BotLuaAddUbiBot(lua_State* L)
+{
+    std::string email = BotLuaOptString(L, 1);
+    std::string password = BotLuaOptString(L, 2);
+    std::string otp = BotLuaOptString(L, 3);
+    if (email.empty()) { lua_pushnil(L); return 1; }
+    auto& mgr = MultiBotManager::Get();
+    size_t idx = mgr.AddGrowIdBot(email, email, password);
+    if (!otp.empty()) mgr.SetBotExtras(idx, "", otp);
+    BotLuaPushBotObject(L, idx);
+    return 1;
+}
+
+int BotLuaGetBot(lua_State* L)
+{
+    auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    auto& bots = mgr.GetBots();
+    if (lua_gettop(L) == 0 || lua_isnil(L, 1)) {
+        BotRuntime* rt = BotLuaRuntime(L);
+        if (!rt) { lua_pushnil(L); return 1; }
+        for (size_t i = 0; i < bots.size(); ++i) {
+            if (bots[i].runtime.get() == rt) {
+                BotLuaPushBotObject(L, i);
+                return 1;
+            }
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+    if (lua_isnumber(L, 1)) {
+        size_t i = (size_t)lua_tointeger(L, 1);
+        if (i >= 1 && i <= bots.size()) {
+            BotLuaPushBotObject(L, i - 1);
+            return 1;
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+    std::string name = BotLuaLowerCase(BotLuaOptString(L, 1));
+    for (size_t i = 0; i < bots.size(); ++i) {
+        if (BotLuaLowerCase(bots[i].name) == name) {
+            BotLuaPushBotObject(L, i);
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+int BotLuaGetBots(lua_State* L)
+{
+    auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    auto& bots = mgr.GetBots();
+    lua_createtable(L, (int)bots.size(), 0);
+    for (size_t i = 0; i < bots.size(); ++i) {
+        BotLuaPushBotObject(L, i);
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+    return 1;
+}
+
 int BotLuaGetBotCount(lua_State* L)
 {
-    lua_pushinteger(L, static_cast<lua_Integer>(MultiBotManager::Get().GetBots().size()));
+    auto& mgr = MultiBotManager::Get();
+    std::lock_guard<std::recursive_mutex> lock(mgr.BotsMutex());
+    lua_pushinteger(L, static_cast<lua_Integer>(mgr.GetBots().size()));
     return 1;
 }
 
@@ -9660,11 +10509,29 @@ void RegisterBotLua(lua_State* L)
     reg(BotLuaPathFind, "FindPath");
     reg(BotLuaPathFind, "findPath");
     reg(BotLuaCheckPathFind, "CheckPath");
+    reg(BotLuaAddBot, "addBot");
+    reg(BotLuaAddBot, "AddBot");
+    reg(BotLuaAddTokenBot, "addTokenBot");
+    reg(BotLuaAddTokenBot, "AddTokenBot");
+    reg(BotLuaAddUbiBot, "addUbiBot");
+    reg(BotLuaAddUbiBot, "AddUbiBot");
+    reg(BotLuaGetBot, "getBot");
+    reg(BotLuaGetBots, "getBots");
     reg(BotLuaGetBotCount, "getBotCount");
     reg(BotLuaGetInfo, "getBotInfo");
     reg(BotLuaGetInfo, "GetBotInfo");
     reg(BotLuaGetInfo, "getInfo");
     lua_setglobal(L, "gt");
+
+    lua_newtable(L);
+    lua_pushinteger(L, 0); lua_setfield(L, -2, "windows");
+    lua_pushinteger(L, 2); lua_setfield(L, -2, "android");
+    lua_pushinteger(L, 3); lua_setfield(L, -2, "macos");
+    lua_pushinteger(L, 4); lua_setfield(L, -2, "ios");
+    lua_pushinteger(L, 5); lua_setfield(L, -2, "ubiconnect");
+    lua_pushinteger(L, 6); lua_setfield(L, -2, "steam");
+    lua_pushinteger(L, 7); lua_setfield(L, -2, "apple");
+    lua_setglobal(L, "Platform");
 
     lua_newtable(L);
     lua_pushcfunction(L, BotLuaTimerCreate); lua_setfield(L, -2, "Create");

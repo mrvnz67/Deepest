@@ -14,7 +14,12 @@ struct BotConfig {
     std::string token;
     std::string username;
     std::string password;
-    std::string targetWorld = "EXIT";
+    std::string targetWorld;
+    std::string proxy;
+    std::string mac;
+    std::string rid;
+    std::string platform;
+    bool bypassLogon = false;
     std::shared_ptr<BotRuntime> runtime;
 };
 

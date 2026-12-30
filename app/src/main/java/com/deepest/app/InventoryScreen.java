@@ -62,6 +62,7 @@ public class InventoryScreen extends LinearLayout {
         if (inv.isEmpty()) {
             subtitle.setText("Inventory empty");
             TextView empty = Ui.hint(act, "No items in inventory yet.");
+            empty.setTextColor(Ui.TABLE_TEXT2);
             empty.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
             listBox.addView(empty, Ui.matchWidth());
             return;
@@ -74,7 +75,7 @@ public class InventoryScreen extends LinearLayout {
             LinearLayout row = Ui.row(act);
             row.setPadding(Ui.dp(10), Ui.dp(6), Ui.dp(10), Ui.dp(6));
             row.setBackground(Ui.shape(Ui.INSET, 8f, Ui.BORDER, 1f));
-            TextView label = Ui.text(act, name.toLowerCase(Locale.US) + " : " + count, 12.5f, Ui.TEXT, false);
+            TextView label = Ui.text(act, name.toLowerCase(Locale.US) + " : " + count, 12.5f, Ui.TABLE_TEXT, false);
             Ui.singleLine(label);
             row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 

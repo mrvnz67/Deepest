@@ -21,12 +21,12 @@ public class LogsScreen extends LinearLayout {
         setBackgroundColor(Ui.PANEL2);
         setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
 
-        TextView title = Ui.bold(act, "Logs", Ui.MUTED, 11f);
+        TextView title = Ui.bold(act, "Logs", Ui.TABLE_HEAD, 11f);
         addView(title, Ui.matchWidth());
 
         scroller = new ScrollView(act);
         scroller.setVerticalScrollBarEnabled(false);
-        logView = Ui.text(act, "No log entries yet.", 11.5f, Ui.TEXT_SECONDARY, false);
+        logView = Ui.text(act, "No log entries yet.", 11.5f, Ui.TABLE_TEXT2, false);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setLineSpacing(Ui.dp(2), 1f);
         logView.setTextIsSelectable(true);

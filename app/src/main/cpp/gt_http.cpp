@@ -195,7 +195,8 @@ HttpResponse HttpClient::Request(const wchar_t* method, const std::string& url, 
         std::string cookie = CookieHeaderFor(url);
         if (!cookie.empty()) sendHeaders.emplace_back("Cookie", cookie);
     }
-    di::android::HttpResult r = di::android::HttpRequest(m, url, sendHeaders, body, GetGlobalHttpProxy());
+    const std::string proxy = proxy_.empty() ? GetGlobalHttpProxy() : proxy_;
+    di::android::HttpResult r = di::android::HttpRequest(m, url, sendHeaders, body, proxy);
     resp.ok = r.ok;
     resp.status = r.status;
     resp.error = std::move(r.error);

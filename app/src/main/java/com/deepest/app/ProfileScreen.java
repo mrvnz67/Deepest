@@ -265,6 +265,9 @@ public class ProfileScreen {
         return infoCard;
     }
 
+
+    
+    // movement card (atas/bawah/kiri/kanan) ui
     private LinearLayout buildMoveCard(int idx) {
         LinearLayout card = Ui.card(act);
         card.addView(panelHeader("Movement"));

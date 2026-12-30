@@ -41,6 +41,9 @@ public final class Ui {
     public static final int TEXT = 0xFFE6EBF0;
     public static final int TEXT_SECONDARY = 0xFFA8B4C0;
     public static final int MUTED = 0xFF6F7D8C;
+    public static final int TABLE_TEXT = 0xFFFFFFFF;
+    public static final int TABLE_TEXT2 = 0xFFDCE6F0;
+    public static final int TABLE_HEAD = 0xFFB5C7D9;
     public static final int SUCCESS = 0xFF3F8F6E;
     public static final int WARN = 0xFFB38A3E;
     public static final int DANGER = 0xFFB5545B;
@@ -80,6 +83,11 @@ public final class Ui {
 
     public static int widthDp() {
         return screenWdp;
+    }
+
+    public static float contentDp() {
+        float unit = density * UI_SCALE;
+        return unit > 0f ? screenWpx / unit : screenWdp;
     }
 
     public static int heightDp() {

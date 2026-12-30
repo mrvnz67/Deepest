@@ -22,15 +22,15 @@ import java.util.Set;
 public class BotsScreen implements TabScreen {
     private final MainActivity act;
     private final ProfileScreen profile;
-    private static final String[] SUB_TABS = {"Profil", "World", "Inventory", "Logs", "Debug"};
+    private static final String[] SUB_TABS = {"Profil", "World", "Inventory", "Automation", "Logs"};
     private static int subTab = 0;
     private final TextView[] subBtns = new TextView[SUB_TABS.length];
     private final View[] subViews = new View[SUB_TABS.length];
     private FrameLayout subContent;
+    private AutomationScreen automationPanel;
     private WorldView worldPanel;
     private InventoryScreen inventoryPanel;
     private LogsScreen logsPanel;
-    private DebugScreen debugPanel;
 
     private EditText searchInput;
     private CheckBox selectAll;
@@ -137,6 +137,7 @@ public class BotsScreen implements TabScreen {
             }
             refreshListNow();
             refreshRemoveLabel();
+            if (v) act.applyAutomationToSyncTargets(act.selectedBot());
         });
         selectRow.addView(selectAll, Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         side.addView(selectRow, selLp);
@@ -189,10 +190,10 @@ public class BotsScreen implements TabScreen {
         subViews[1] = worldPanel;
         inventoryPanel = new InventoryScreen(act);
         subViews[2] = inventoryPanel;
+        automationPanel = new AutomationScreen(act);
+        subViews[3] = automationPanel.build();
         logsPanel = new LogsScreen(act);
-        subViews[3] = logsPanel;
-        debugPanel = new DebugScreen(act);
-        subViews[4] = debugPanel;
+        subViews[4] = logsPanel;
 
         right.addView(rightCol, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -233,8 +234,8 @@ public class BotsScreen implements TabScreen {
             case 0: profile.refresh(); break;
             case 1: if (worldPanel != null) worldPanel.refresh(); break;
             case 2: if (inventoryPanel != null) inventoryPanel.refresh(); break;
-            case 3: if (logsPanel != null) logsPanel.refresh(); break;
-            case 4: if (debugPanel != null) debugPanel.refresh(); break;
+            case 3: if (automationPanel != null) automationPanel.refresh(); break;
+            case 4: if (logsPanel != null) logsPanel.refresh(); break;
             default: break;
         }
     }
@@ -281,7 +282,7 @@ public class BotsScreen implements TabScreen {
             LinearLayout row = Ui.row(act);
             row.setPadding(Ui.dp(8), Ui.dp(7), Ui.dp(8), Ui.dp(7));
             row.setClickable(true);
-            boolean active = isChecked || (selected && !multi);
+            boolean active = isChecked || selected;
             row.setBackground(active ? Ui.shape(Ui.ROW_ACTIVE, 8f, Ui.BORDER_SOFT, 1f) : null);
             if (multi) {
                 final CheckBox cb = new CheckBox(act);
@@ -300,26 +301,26 @@ public class BotsScreen implements TabScreen {
                 row.addView(cb, cblp);
             }
             LinearLayout textCol = Ui.col(act);
-            TextView nameView = Ui.text(act, name, 12f, Ui.TEXT, active);
+            TextView nameView = Ui.text(act, name, 12f, Ui.TABLE_TEXT, active);
             Ui.singleLine(nameView);
             textCol.addView(nameView);
             String state = b.running ? (b.inWorld ? "in world" : "connecting") : (b.luaRunning ? "lua" : "idle");
             String sub = b.modeLabel() + " \u00b7 " + state + (b.world == null || b.world.isEmpty() ? "" : " \u00b7 " + b.world);
-            TextView subView = Ui.text(act, sub, 10.5f, b.running ? (b.inWorld ? Ui.SUCCESS : Ui.WARN) : Ui.MUTED, false);
+            TextView subView = Ui.text(act, sub, 10.5f, b.running ? (b.inWorld ? Ui.SUCCESS : Ui.WARN) : Ui.TABLE_TEXT2, false);
             Ui.singleLine(subView);
             textCol.addView(subView);
             row.addView(textCol, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.setOnClickListener(v -> {
                 if (multi) {
-                    if (checked.contains(idx)) checked.remove(idx);
-                    else checked.add(idx);
+                    act.selected = idx;
                     refreshListNow();
+                    act.applyAutomationToSyncTargets(idx);
                 } else {
                     act.selectBot(idx);
-                    refreshListNow();
-                    profile.refresh();
-                    if (subTab != 0) refreshSubTab();
                 }
+                refreshListNow();
+                profile.refresh();
+                if (subTab != 0) refreshSubTab();
             });
             listBox.addView(row, Ui.matchWidth());
             if (shown > 0) { /* keep simple */ }
@@ -327,10 +328,24 @@ public class BotsScreen implements TabScreen {
         }
         if (shown == 0) {
             TextView empty = Ui.hint(act, total == 0 ? "No bots yet. Click + Add Bot." : "No bots match the search.");
+            empty.setTextColor(Ui.TABLE_TEXT2);
             empty.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(8));
             listBox.addView(empty, Ui.matchWidth());
         }
         updateCount(shown);
+        syncAutomationTargets();
+    }
+
+    private void syncAutomationTargets() {
+        if (!multi || checked.isEmpty()) {
+            act.automationSyncTargets = java.util.Collections.emptySet();
+            return;
+        }
+        Set<Integer> targets = new LinkedHashSet<>();
+        for (Integer c : checked) {
+            if (c != null && c >= 0 && c < act.snap.bots.size()) targets.add(c);
+        }
+        act.automationSyncTargets = targets;
     }
 
     private void updateCount(int shown) {
@@ -361,6 +376,7 @@ public class BotsScreen implements TabScreen {
             int removed = targets.size();
             checked.clear();
             multi = false;
+            act.automationSyncTargets = java.util.Collections.emptySet();
             act.reload();
             listSig = "";
             refreshListNow();
