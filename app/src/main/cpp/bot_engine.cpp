@@ -4,6 +4,7 @@
 #include "gt_protocol.hpp"
 #include "compat.hpp"
 #include "itemdb.hpp"
+#include "socks5_udp.hpp"
 
 #include <enet/enet.h>
 extern "C" {
@@ -26,6 +27,7 @@ extern "C" {
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <queue>
@@ -79,6 +81,9 @@ void EmitLuaJoinWorld(BotRuntime& runtime) {
     runtime.PushLuaEvent(std::move(ev));
 }
 
+bool ParseProxyConfig(const std::string& raw, nxrth::net::Socks5Config& out);
+bool IsSocksProxy(const std::string& raw);
+
 class EnetClient {
 public:
     EnetClient() = default;
@@ -86,8 +91,41 @@ public:
     EnetClient(const EnetClient&) = delete;
     EnetClient& operator=(const EnetClient&) = delete;
 
-    bool Create() {
+    bool Create(const std::string& proxyRaw = std::string(), std::string* error = nullptr) {
         if (!EnsureEnet()) return false;
+        if (!Trim(proxyRaw).empty() && IsSocksProxy(proxyRaw)) {
+            nxrth::net::Socks5Config cfg;
+            if (!ParseProxyConfig(proxyRaw, cfg)) {
+                if (error) *error = "invalid proxy format";
+                return false;
+            }
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                try {
+                    auto relay = std::make_unique<nxrth::net::Socks5UdpSocket>(
+                        nxrth::net::Socks5UdpSocket::bind_through_proxy(cfg));
+                    ENetAddress bind{};
+                    bind.host = ENET_HOST_ANY;
+                    bind.port = 0;
+                    ENetHost* h = enet_host_create(&bind, 1, 2, 0, 0);
+                    if (h) {
+                        enet_host_compress_with_range_coder(h);
+                        h->checksum = enet_crc32;
+                        h->usingNewPacket = 1;
+                        nxrth::net::socks5_relay_register(
+                            static_cast<std::intptr_t>(h->socket), relay->relay_addr(),
+                            relay->relay_addr_len());
+                        host_ = h;
+                        relay_ = std::move(relay);
+                        return true;
+                    }
+                } catch (const std::exception& e) {
+                    if (error) *error = e.what();
+                }
+                if (attempt < 3) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            }
+            if (error && error->empty()) *error = "proxy connect failed";
+            return false;
+        }
         ENetAddress bind{};
         bind.host = ENET_HOST_ANY;
         bind.port = 0;
@@ -127,13 +165,16 @@ public:
 
     void Destroy() {
         if (host_) {
+            nxrth::net::socks5_relay_unregister(static_cast<std::intptr_t>(host_->socket));
             enet_host_destroy(host_);
             host_ = nullptr;
         }
+        relay_.reset();
     }
 
 private:
     ENetHost* host_ = nullptr;
+    std::unique_ptr<nxrth::net::Socks5UdpSocket> relay_;
 };
 
 struct RedirectInfo {
@@ -196,6 +237,55 @@ bool ParsePort(const std::string& text, std::uint16_t& out) {
     if (!ParseU64(text, value) || value == 0 || value > 65535) return false;
     out = static_cast<std::uint16_t>(value);
     return true;
+}
+
+bool ParseProxyConfig(const std::string& raw, nxrth::net::Socks5Config& out) {
+    std::string s = Trim(raw);
+    if (s.empty()) return false;
+    std::size_t scheme = s.find("://");
+    if (scheme != std::string::npos) s = s.substr(scheme + 3);
+    std::vector<std::string> parts;
+    std::size_t pos = 0;
+    while (pos <= s.size()) {
+        std::size_t colon = s.find(':', pos);
+        if (colon == std::string::npos) {
+            parts.push_back(s.substr(pos));
+            break;
+        }
+        parts.push_back(s.substr(pos, colon - pos));
+        pos = colon + 1;
+    }
+    if (parts.size() < 2) return false;
+    std::string host = Trim(parts[0]);
+    std::uint16_t port = 0;
+    if (!ParsePort(Trim(parts[1]), port)) return false;
+    if (host.empty()) return false;
+    out = nxrth::net::Socks5Config{};
+    out.host = host;
+    out.port = port;
+    if (parts.size() >= 4) {
+        std::string user = Trim(parts[2]);
+        std::string pass = parts[3];
+        for (std::size_t i = 4; i < parts.size(); ++i) pass += ":" + parts[i];
+        if (!user.empty() && !pass.empty()) {
+            out.username = user;
+            out.password = pass;
+        }
+    }
+    return true;
+}
+
+bool IsSocksProxy(const std::string& raw) {
+    std::string s = Lower(Trim(raw));
+    if (s.find("socks") != std::string::npos) return true;
+    if (s.find("http") != std::string::npos) return false;
+    std::size_t scheme = s.find("://");
+    if (scheme != std::string::npos) s = s.substr(scheme + 3);
+    std::size_t c1 = s.find(':');
+    if (c1 == std::string::npos) return false;
+    std::size_t c2 = s.find(':', c1 + 1);
+    std::string port = c2 == std::string::npos ? s.substr(c1 + 1) : s.substr(c1 + 1, c2 - c1 - 1);
+    return port == "1080" || port == "1081" || port == "9050";
 }
 
 std::unordered_map<std::string, std::string> ParsePipeFields(const std::string& text) {
@@ -1039,7 +1129,8 @@ int ParseLevelFromDialog(const std::string& markup)
     }
     return 0;
 }
-bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std::string& initialWorld) {
+bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std::string& initialWorld,
+                       const std::string& proxy) {
     std::string connectHost = login.server.server;
     std::uint16_t connectPort = 0;
     if (!ParsePort(login.server.port, connectPort)) {
@@ -1108,8 +1199,11 @@ bool RunConnectedChain(const LoginResult& login, BotRuntime& runtime, const std:
     for (int leg = 0; leg < 6 && !runtime.stopRequested.load(); ++leg) {
         runtime.manualWarp.store(false);
         EnetClient client;
-        if (!client.Create()) {
-            runtime.Log("ENet host create failed");
+        std::string proxyError;
+        if (!client.Create(proxy, &proxyError)) {
+            runtime.Log("ENet host create failed" +
+                        (proxyError.empty() ? std::string() : ": " + proxyError));
+            if (!Trim(proxy).empty()) runtime.SetStatus("Proxy Error");
             return false;
         }
         ENetPeer* peer = nullptr;
@@ -7339,7 +7433,6 @@ void RunBotSession(const BotConfig& config) {
         return id.empty() ? world : (world + "|" + id);
     };
     HttpClient client;
-    // shortcut: per-bot proxy covers HTTP login only; ENet game socket ignores proxy until relay is implemented.
     client.SetProxy(config.proxy);
     bool rejected = false;
     bool autoDisconnected = false;
@@ -7384,7 +7477,7 @@ void RunBotSession(const BotConfig& config) {
         }
         if (target.empty()) target = normalizeTarget(config.targetWorld);
         if (NormalizeWorldName(target) == "EXIT") target.clear();
-        RunConnectedChain(login, *runtime, target);
+        RunConnectedChain(login, *runtime, target, config.proxy);
         if (runtime->stopRequested.load()) break;
         bool autoReconnect = true;
         {

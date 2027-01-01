@@ -74,6 +74,8 @@ add_library(deepest SHARED
     multibot_manager.cpp
     bot_engine.cpp
     bot_store.cpp
+    socks5_udp.cpp
+    socks5_relay.cpp
     ${DISCORD_PRESENCE_SRC}
     ${ENET_SRC}
     ${LUA_SRC}

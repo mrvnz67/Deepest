@@ -7,8 +7,14 @@
 #define NXRTH_SOCKS5_H
 
 #include <stdint.h>
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <netinet/in.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

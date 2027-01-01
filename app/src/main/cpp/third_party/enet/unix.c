@@ -17,6 +17,7 @@
 
 #define ENET_BUILDING_LIB 1
 #include "enet/enet.h"
+#include "nxrth_socks5.h"
 
 #ifdef __APPLE__
 #ifdef HAS_POLL
@@ -447,6 +448,8 @@ enet_socket_send (ENetSocket socket,
     struct msghdr msgHdr;
     struct sockaddr_in sin;
     int sentLength;
+    struct sockaddr_storage relayAddr;
+    int relayLen = 0;
 
     memset (& msgHdr, 0, sizeof (struct msghdr));
 
@@ -457,7 +460,43 @@ enet_socket_send (ENetSocket socket,
         sin.sin_family = AF_INET;
         sin.sin_port = ENET_HOST_TO_NET_16 (address -> port);
         sin.sin_addr.s_addr = address -> host;
+    }
 
+    /* SOCKS5 relay: prepend the UDP request header targeting `address` and send
+       the datagram to the relay instead of the peer. */
+    if (address != NULL && nxrth_socks5_relay_for ((intptr_t) socket, & relayAddr, & relayLen))
+    {
+        unsigned char socksHdr [32];
+        struct iovec iov [ENET_BUFFER_MAXIMUM + 1];
+        size_t bi;
+        int hdrLen = nxrth_socks5_build_header ((struct sockaddr *) & sin, socksHdr,
+                                                (int) sizeof (socksHdr));
+        if (hdrLen < 0)
+          return -1;
+        iov [0].iov_base = socksHdr;
+        iov [0].iov_len = (size_t) hdrLen;
+        for (bi = 0; bi < bufferCount; ++ bi)
+        {
+            iov [bi + 1].iov_base = buffers [bi].data;
+            iov [bi + 1].iov_len = buffers [bi].dataLength;
+        }
+        msgHdr.msg_name = & relayAddr;
+        msgHdr.msg_namelen = (socklen_t) relayLen;
+        msgHdr.msg_iov = iov;
+        msgHdr.msg_iovlen = bufferCount + 1;
+        sentLength = sendmsg (socket, & msgHdr, MSG_NOSIGNAL);
+        if (sentLength == -1)
+        {
+            if (errno == EWOULDBLOCK || errno == EAGAIN)
+              return 0;
+            return -1;
+        }
+        /* Report only the ENet payload bytes (exclude the SOCKS5 header). */
+        return sentLength - hdrLen;
+    }
+
+    if (address != NULL)
+    {
         msgHdr.msg_name = & sin;
         msgHdr.msg_namelen = sizeof (struct sockaddr_in);
     }
@@ -469,7 +508,7 @@ enet_socket_send (ENetSocket socket,
     
     if (sentLength == -1)
     {
-       if (errno == EWOULDBLOCK)
+       if (errno == EWOULDBLOCK || errno == EAGAIN)
          return 0;
 
        return -1;
@@ -487,6 +526,49 @@ enet_socket_receive (ENetSocket socket,
     struct msghdr msgHdr;
     struct sockaddr_in sin;
     int recvLength;
+    struct sockaddr_storage relayAddr;
+    int relayLen = 0;
+
+    /* SOCKS5 relay: receive the wrapped datagram, strip the SOCKS5 UDP header,
+       and report the real source + payload to ENet. */
+    if (nxrth_socks5_relay_for ((intptr_t) socket, & relayAddr, & relayLen))
+    {
+        enet_uint8 socksBuf [ENET_PROTOCOL_MAXIMUM_MTU + 64];
+        struct sockaddr_storage from;
+        struct sockaddr_storage src;
+        socklen_t fromLen = sizeof (from);
+        int srcLen = 0, payloadOff = 0, payloadLen;
+        size_t copied = 0, bi;
+        int n = recvfrom (socket, (char *) socksBuf, (int) sizeof (socksBuf), 0,
+                          (struct sockaddr *) & from, & fromLen);
+        if (n == -1)
+        {
+            if (errno == EWOULDBLOCK || errno == EAGAIN || errno == ECONNRESET ||
+                errno == ECONNREFUSED)
+              return 0;
+            if (errno == EINTR || errno == EMSGSIZE)
+              return -2;
+            return -1;
+        }
+        payloadLen = nxrth_socks5_parse_header (socksBuf, n, & src, & srcLen, & payloadOff);
+        if (payloadLen < 0)
+          return 0;   /* not a valid SOCKS5 UDP datagram - drop */
+        for (bi = 0; bi < bufferCount && copied < (size_t) payloadLen; ++ bi)
+        {
+            size_t take = buffers [bi].dataLength;
+            if (take > (size_t) payloadLen - copied)
+              take = (size_t) payloadLen - copied;
+            memcpy (buffers [bi].data, socksBuf + payloadOff + copied, take);
+            copied += take;
+        }
+        if (address != NULL && src.ss_family == AF_INET)
+        {
+            struct sockaddr_in * s4 = (struct sockaddr_in *) & src;
+            address -> host = (enet_uint32) s4 -> sin_addr.s_addr;
+            address -> port = ENET_NET_TO_HOST_16 (s4 -> sin_port);
+        }
+        return (int) copied;
+    }
 
     memset (& msgHdr, 0, sizeof (struct msghdr));
 
@@ -499,12 +581,14 @@ enet_socket_receive (ENetSocket socket,
     msgHdr.msg_iov = (struct iovec *) buffers;
     msgHdr.msg_iovlen = bufferCount;
 
-    recvLength = recvmsg (socket, & msgHdr, MSG_NOSIGNAL);
+    recvLength = recvmsg (socket, & msgHdr, 0);
 
     if (recvLength == -1)
     {
-       if (errno == EWOULDBLOCK)
+       if (errno == EWOULDBLOCK || errno == EAGAIN)
          return 0;
+       if (errno == EINTR || errno == EMSGSIZE)
+         return -2;
 
        return -1;
     }
